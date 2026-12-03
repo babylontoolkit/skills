@@ -14,6 +14,10 @@ shape with measure_stations.
         --origin-pixel 512 700 [--crop l t r b] [--min-iou 0.9] [--out evidence/]
     ... --python world_gate.py -- --spec stations_spec.json      (every view of a stations spec)
 
+A spec with "require_traces": "traces.json" first runs the trace gate: every gated object must carry the
+`bt_traces` stamp of that file's current contents (construction_kit.stamp_traces), or the gate fails
+without rendering.
+
 Portions adapted from majidmanzarpour/blender-game-skills (mirrored as Godsified/blender-game-skills-for-claude,
 skills/blender-image-to-3d/scripts/world_gate.py) -- Copyright (c) 2026 Majid Manzarpour, MIT License:
 
@@ -53,6 +57,7 @@ import numpy as np  # noqa: E402
 
 import image_measure  # noqa: E402
 import ortho_views  # noqa: E402
+import reference_traces  # noqa: E402
 import tool_common  # noqa: E402
 
 TOOL_NAME = "world-gate"
@@ -172,7 +177,7 @@ def gate_view(view_spec: dict, objects: list, out_directory: str, options) -> di
 
 
 def _views_from_options(options) -> tuple:
-    """The views to gate and the folder relative paths start from: from a spec, or from single-view flags."""
+    """The views to gate, the folder relative paths start from, the spec's model and the spec ({} without one)."""
     if options.spec:
         spec_path = os.path.abspath(options.spec)
         spec_directory = os.path.dirname(spec_path)
@@ -183,7 +188,7 @@ def _views_from_options(options) -> tuple:
                 continue
             views.append({**view, "image": os.path.normpath(os.path.join(spec_directory, view["image"]))})
         model = spec.get("model")
-        return views, spec_directory, None if model is None else os.path.join(spec_directory, model), spec.get("objects")
+        return views, spec_directory, None if model is None else os.path.join(spec_directory, model), spec
     missing = [flag for flag, value in (("--image", options.image), ("--view", options.view),
                                         ("--pixels-per-metre", options.pixels_per_metre),
                                         ("--origin-pixel", options.origin_pixel)) if value is None]
@@ -193,7 +198,7 @@ def _views_from_options(options) -> tuple:
     view = {"name": options.name or options.view, "view": options.view, "image": image,
             "pixels_per_metre": options.pixels_per_metre, "origin_pixel": options.origin_pixel,
             "crop": options.crop, "background_tolerance": options.background_tolerance}
-    return [view], os.path.dirname(image), None, None
+    return [view], os.path.dirname(image), None, {}
 
 
 def run(options) -> dict:
@@ -203,14 +208,21 @@ def run(options) -> dict:
     :param options: Parsed options.
     :returns: {"pass", "views": [...]}.
     """
-    views, base_directory, spec_model, spec_objects = _views_from_options(options)
+    views, base_directory, spec_model, spec = _views_from_options(options)
     if not views:
         raise ValueError("no views to gate")
     tool_common.load_model(options.model or spec_model)
-    objects = tool_common.resolve_objects(options.objects or spec_objects)
+    objects = tool_common.resolve_objects(options.objects or spec.get("objects"))
     out_directory = os.path.abspath(options.out or os.path.join(base_directory, "world_gate"))
+    trace_gate = reference_traces.required_traces_gate(spec, base_directory, objects)
+    if trace_gate and not trace_gate["pass"]:
+        report = {"pass": False, "message": trace_gate["message"], "trace_gate": trace_gate, "views": []}
+        report["report_json"] = tool_common.write_json(os.path.join(out_directory, "world_gate.json"), report)
+        return report
     results = [gate_view(view, objects, out_directory, options) for view in views]
     report = {"pass": all(result["pass"] for result in results), "min_iou": options.min_iou, "views": results}
+    if trace_gate:
+        report["trace_gate"] = trace_gate
     report["report_json"] = tool_common.write_json(os.path.join(out_directory, "world_gate.json"), report)
     return report
 

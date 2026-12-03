@@ -160,7 +160,8 @@ def connected_to_border(candidates: np.ndarray) -> np.ndarray:
     return candidates & full
 
 
-def subject_mask(rgba: np.ndarray, background_tolerance: float = DEFAULT_BACKGROUND_TOLERANCE) -> np.ndarray:
+def subject_mask(rgba: np.ndarray, background_tolerance: float = DEFAULT_BACKGROUND_TOLERANCE,
+                 remove_specks: bool = True) -> np.ndarray:
     """
     Separates the subject from its background. A transparent image uses its alpha. Otherwise the background
     colour is the median of the image border, and only background-coloured pixels connected to the border
@@ -169,20 +170,37 @@ def subject_mask(rgba: np.ndarray, background_tolerance: float = DEFAULT_BACKGRO
     :param rgba: float array (height, width, 4), values 0..1.
     :param background_tolerance: Largest per-channel difference (0..1) from the background colour that
         still counts as background.
+    :param remove_specks: Open the mask (erode, then dilate) to drop single-pixel noise. The opening also
+        nicks every convex corner by one pixel, so a tracer that keeps only the largest region turns it off.
     :returns: Boolean (height, width), True on the subject.
     """
     alpha = rgba[:, :, 3]
     if alpha.min() < 0.5:
         return alpha > 0.5
+    mask = ~connected_to_border(background_like(rgba, background_tolerance))
+    # An opening removes single-pixel specks of noise without moving the outline.
+    return dilate(erode(mask)) if remove_specks else mask
+
+
+def background_like(rgba: np.ndarray, background_tolerance: float = DEFAULT_BACKGROUND_TOLERANCE) -> np.ndarray:
+    """
+    Pixels that look like the background, wherever they are: transparent pixels of an image with alpha, or
+    else pixels within the tolerance of the border colour (the median of the image border). Inside a subject
+    these are openings, or light details the same colour as the background.
+
+    :param rgba: float array (height, width, 4), values 0..1.
+    :param background_tolerance: Largest per-channel difference (0..1) from the border colour.
+    :returns: Boolean (height, width).
+    """
+    alpha = rgba[:, :, 3]
+    if alpha.min() < 0.5:
+        return alpha <= 0.5
     height, width = alpha.shape
     border = max(2, int(min(width, height) * BORDER_SAMPLE_FRACTION))
     strips = np.concatenate((rgba[:border, :, :3].reshape(-1, 3), rgba[-border:, :, :3].reshape(-1, 3),
                              rgba[:, :border, :3].reshape(-1, 3), rgba[:, -border:, :3].reshape(-1, 3)))
     background = np.median(strips, axis=0)
-    background_like = np.abs(rgba[:, :, :3] - background).max(axis=2) <= background_tolerance
-    mask = ~connected_to_border(background_like)
-    # An opening removes single-pixel specks of noise without moving the outline.
-    return dilate(erode(mask))
+    return np.abs(rgba[:, :, :3] - background).max(axis=2) <= background_tolerance
 
 
 def apply_crop(mask: np.ndarray, crop) -> np.ndarray:
@@ -566,3 +584,334 @@ def _stamp(image: np.ndarray, columns: np.ndarray, rows: np.ndarray, color, thic
             pixel_columns = np.floor(columns).astype(int) + column_offset
             keep = (pixel_rows >= 0) & (pixel_rows < height) & (pixel_columns >= 0) & (pixel_columns < width)
             image[pixel_rows[keep], pixel_columns[keep], :3] = color
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Connected regions, outlines and polylines: shared by trace, overlay-sheet and coverage-check.
+# ---------------------------------------------------------------------------------------------------------
+
+# Corner-lattice steps of a traced outline, clockwise on screen (row 0 at the top): right, down, left, up.
+OUTLINE_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))
+
+# Query points per block when measuring point-to-segment distances (bounds the points x segments work array).
+DISTANCE_BLOCK_POINTS = 256
+
+
+def mask_runs(mask: np.ndarray) -> np.ndarray:
+    """
+    Run-length encodes a boolean mask row by row.
+
+    :param mask: Boolean (height, width).
+    :returns: int64 (N, 3) array of (row, first column, end column) with the end exclusive, in row order.
+    """
+    height, width = mask.shape
+    padded = np.zeros((height, width + 2), dtype=np.int8)
+    padded[:, 1:-1] = mask
+    changes = np.diff(padded, axis=1)
+    start_rows, start_columns = np.nonzero(changes == 1)
+    _, end_columns = np.nonzero(changes == -1)
+    return np.column_stack((start_rows, start_columns, end_columns)).astype(np.int64)
+
+
+def _find_root(parents: list, index: int) -> int:
+    """Union-find root with path halving."""
+    while parents[index] != index:
+        parents[index] = parents[parents[index]]
+        index = parents[index]
+    return index
+
+
+def _run_roots(runs: np.ndarray) -> np.ndarray:
+    """Component root per run: runs on neighbouring rows that share a column are joined (4-connectivity)."""
+    parents = list(range(len(runs)))
+    row_starts = np.searchsorted(runs[:, 0], np.arange(int(runs[:, 0].max()) + 2)) if len(runs) else []
+    for row in range(1, len(row_starts) - 1):
+        previous = range(row_starts[row - 1], row_starts[row])
+        current = range(row_starts[row], row_starts[row + 1])
+        if not previous or not current:
+            continue
+        upper, lower = previous.start, current.start
+        while upper < previous.stop and lower < current.stop:
+            if runs[upper, 1] < runs[lower, 2] and runs[lower, 1] < runs[upper, 2]:
+                upper_root, lower_root = _find_root(parents, upper), _find_root(parents, lower)
+                if upper_root != lower_root:
+                    parents[max(upper_root, lower_root)] = min(upper_root, lower_root)
+            if runs[upper, 2] < runs[lower, 2]:
+                upper += 1
+            else:
+                lower += 1
+    return np.array([_find_root(parents, index) for index in range(len(runs))], dtype=np.int64)
+
+
+def component_regions(mask: np.ndarray, minimum_area_px: int = 1) -> list:
+    """
+    The 4-connected regions of a mask, largest first.
+
+    :param mask: Boolean (height, width).
+    :param minimum_area_px: Regions smaller than this many pixels are left out.
+    :returns: [{"area_px", "bbox": [left, top, right, bottom] (right / bottom exclusive), "centroid":
+        [column, row], "touches_border"}] sorted by area, largest first.
+    """
+    runs = mask_runs(mask)
+    if not len(runs):
+        return []
+    roots = _run_roots(runs)
+    height, width = mask.shape
+    lengths = runs[:, 2] - runs[:, 1]
+    regions = []
+    for root in np.unique(roots):
+        own = runs[roots == root]
+        own_lengths = lengths[roots == root]
+        area = int(own_lengths.sum())
+        if area < minimum_area_px:
+            continue
+        centre_columns = (own[:, 1] + own[:, 2]) / 2.0
+        regions.append({
+            "area_px": area,
+            "bbox": [int(own[:, 1].min()), int(own[:, 0].min()), int(own[:, 2].max()), int(own[:, 0].max()) + 1],
+            "centroid": [round(float((centre_columns * own_lengths).sum() / area), 2),
+                         round(float(((own[:, 0] + 0.5) * own_lengths).sum() / area), 2)],
+            "touches_border": bool(own[:, 0].min() == 0 or own[:, 0].max() == height - 1
+                                   or own[:, 1].min() == 0 or own[:, 2].max() == width)})
+    return sorted(regions, key=lambda region: -region["area_px"])
+
+
+def largest_component(mask: np.ndarray) -> np.ndarray:
+    """
+    Keeps only the largest 4-connected region of a mask (stray specks, labels and shadows fall away).
+
+    :param mask: Boolean (height, width).
+    :returns: Boolean mask of the largest region (empty when the mask is empty).
+    """
+    runs = mask_runs(mask)
+    result = np.zeros_like(mask, dtype=bool)
+    if not len(runs):
+        return result
+    roots = _run_roots(runs)
+    lengths = runs[:, 2] - runs[:, 1]
+    areas = np.bincount(roots, weights=lengths)
+    for row, first, end in runs[roots == int(np.argmax(areas))]:
+        result[row, first:end] = True
+    return result
+
+
+def hole_mask(mask: np.ndarray) -> np.ndarray:
+    """
+    The holes of a mask: background regions (4-connected) that do not reach the image border.
+
+    :param mask: Boolean (height, width).
+    :returns: Boolean mask of every hole pixel.
+    """
+    background = ~mask
+    runs = mask_runs(background)
+    holes = np.zeros_like(mask, dtype=bool)
+    if not len(runs):
+        return holes
+    roots = _run_roots(runs)
+    height, width = mask.shape
+    on_border = (runs[:, 0] == 0) | (runs[:, 0] == height - 1) | (runs[:, 1] == 0) | (runs[:, 2] == width)
+    border_roots = set(np.unique(roots[on_border]).tolist())
+    for (row, first, end), root in zip(runs, roots):
+        if int(root) not in border_roots:
+            holes[row, first:end] = True
+    return holes
+
+
+def _boundary_edges(mask: np.ndarray) -> dict:
+    """Directed pixel-edge boundary of a mask, clockwise on screen: {start corner: [end corners]}."""
+    padded = np.pad(mask, 1)
+    inside = padded[1:-1, 1:-1]
+    edges = {}
+    sides = ((padded[:-2, 1:-1], (0, 0), (1, 0)), (padded[1:-1, 2:], (1, 0), (1, 1)),
+             (padded[2:, 1:-1], (1, 1), (0, 1)), (padded[1:-1, :-2], (0, 1), (0, 0)))
+    for neighbour, start_offset, end_offset in sides:
+        rows, columns = np.nonzero(inside & ~neighbour)
+        for row, column in zip(rows.tolist(), columns.tolist()):
+            start = (column + start_offset[0], row + start_offset[1])
+            edges.setdefault(start, []).append((column + end_offset[0], row + end_offset[1]))
+    return edges
+
+
+def _next_corner(edges: dict, corner: tuple, heading: tuple) -> tuple:
+    """Takes the outgoing edge at a corner, turning right first where two loops touch, so loops never cross."""
+    candidates = edges[corner]
+    if len(candidates) > 1:
+        def turn(end):
+            step = (end[0] - corner[0], end[1] - corner[1])
+            return -(heading[0] * step[1] - heading[1] * step[0])
+        candidates.sort(key=turn)
+    end = candidates.pop(0)
+    if not candidates:
+        del edges[corner]
+    return end
+
+
+def signed_area(points: np.ndarray) -> float:
+    """Shoelace area of a closed polygon (positive for clockwise on screen)."""
+    columns, rows = points[:, 0], points[:, 1]
+    return 0.5 * float(np.dot(columns, np.roll(rows, -1)) - np.dot(rows, np.roll(columns, -1)))
+
+
+def _drop_collinear(points: np.ndarray) -> np.ndarray:
+    """Removes corners where a closed lattice polyline goes straight on."""
+    before = points - np.roll(points, 1, axis=0)
+    after = np.roll(points, -1, axis=0) - points
+    turning = (before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]) != 0
+    return points[turning]
+
+
+def outline_loops(mask: np.ndarray) -> list:
+    """
+    Every closed boundary of a mask, traced along pixel edges, so a loop's extent is exactly the pixels'
+    extent (continuous pixel coordinates, pixel (i, j) covers [i, i + 1) x [j, j + 1)).
+
+    :param mask: Boolean (height, width).
+    :returns: [(N, 2) float arrays of (column, row) corners], largest enclosed area first. Outer boundaries
+        run clockwise on screen, hole boundaries counter-clockwise.
+    """
+    edges = _boundary_edges(mask)
+    loops = []
+    while edges:
+        start = next(iter(edges))
+        corner, heading, points = start, (1, 0), [start]
+        while True:
+            end = _next_corner(edges, corner, heading)
+            heading = (end[0] - corner[0], end[1] - corner[1])
+            corner = end
+            if corner == start:
+                break
+            points.append(corner)
+        loops.append(_drop_collinear(np.array(points, dtype=np.float64)))
+    return sorted(loops, key=lambda loop: -abs(signed_area(loop)))
+
+
+def _simplify_open(points: np.ndarray, tolerance: float) -> np.ndarray:
+    """Ramer-Douglas-Peucker on an open polyline, iterative; keeps both ends."""
+    keep = np.zeros(len(points), dtype=bool)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        first, last = stack.pop()
+        if last - first < 2:
+            continue
+        chord = points[last] - points[first]
+        length = float(np.hypot(*chord))
+        offsets = points[first + 1:last] - points[first]
+        if length < NUMERIC_FLOOR:
+            distances = np.hypot(offsets[:, 0], offsets[:, 1])
+        else:
+            distances = np.abs(offsets[:, 0] * chord[1] - offsets[:, 1] * chord[0]) / length
+        farthest = int(np.argmax(distances))
+        if distances[farthest] > tolerance:
+            middle = first + 1 + farthest
+            keep[middle] = True
+            stack.extend(((first, middle), (middle, last)))
+    return points[keep]
+
+
+def simplify_polyline(points: np.ndarray, tolerance: float, closed: bool = True) -> np.ndarray:
+    """
+    Simplifies a polyline (Ramer-Douglas-Peucker): no removed point lies farther than `tolerance` from the
+    result. A closed loop is split at its first point and the point farthest from it, so both halves keep
+    their extremes.
+
+    :param points: (N, 2) array.
+    :param tolerance: Largest allowed deviation, in the points' units; 0 or less returns a copy.
+    :param closed: True for a closed loop (the last point joins the first).
+    :returns: The simplified (M, 2) array (a closed loop is returned without repeating its first point).
+    """
+    if tolerance <= 0 or len(points) < 4:
+        return points.copy()
+    if not closed:
+        return _simplify_open(points, tolerance)
+    farthest = int(np.argmax(np.hypot(*(points - points[0]).T)))
+    first_half = _simplify_open(points[:farthest + 1], tolerance)
+    second_half = _simplify_open(np.vstack((points[farthest:], points[:1])), tolerance)
+    return np.vstack((first_half, second_half[1:-1]))
+
+
+def polyline_boundary(points: np.ndarray, station_index: int, station: float, closed: bool = True):
+    """
+    Where a polyline crosses a station line, read along the other coordinate.
+
+    :param points: (N, 2) array.
+    :param station_index: 0 when the station is a value of the first coordinate, 1 for the second.
+    :param station: The station value.
+    :param closed: True when the last point joins the first.
+    :returns: (smallest, largest) crossing of the other coordinate, or None when the line misses it.
+    """
+    starts = points if closed else points[:-1]
+    ends = np.roll(points, -1, axis=0) if closed else points[1:]
+    other_index = 1 - station_index
+    start_values, end_values = starts[:, station_index], ends[:, station_index]
+    spans = (np.minimum(start_values, end_values) <= station) & (station <= np.maximum(start_values, end_values))
+    crossings = []
+    for start, end in zip(starts[spans], ends[spans]):
+        run = end[station_index] - start[station_index]
+        if abs(run) < NUMERIC_FLOOR:
+            crossings.extend((start[other_index], end[other_index]))
+        else:
+            share = (station - start[station_index]) / run
+            crossings.append(start[other_index] + share * (end[other_index] - start[other_index]))
+    if not crossings:
+        return None
+    return float(min(crossings)), float(max(crossings))
+
+
+def resample_polyline(points: np.ndarray, step: float, closed: bool = True) -> np.ndarray:
+    """
+    Points evenly spaced along a polyline by arc length, at most `step` apart, so every stretch of it weighs the
+    same in a measurement. Works in any dimension (pixel outlines, world curves).
+
+    :param points: (N, D) array.
+    :param step: Largest spacing between samples, in the points' units.
+    :param closed: True for a closed loop (the result does not repeat its first point).
+    :returns: (M, D) samples; the polyline's own end points are kept for an open polyline.
+    """
+    path = np.vstack((points, points[:1])) if closed else np.asarray(points, dtype=np.float64)
+    lengths = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    keep = np.concatenate(([True], lengths > NUMERIC_FLOOR))
+    path, lengths = path[keep], lengths[lengths > NUMERIC_FLOOR]
+    along = np.concatenate(([0.0], np.cumsum(lengths)))
+    total = float(along[-1])
+    if total < NUMERIC_FLOOR:
+        return path[:1].copy()
+    intervals = max(1, int(np.ceil(total / step)))
+    samples = np.linspace(0.0, total, intervals + (0 if closed else 1), endpoint=not closed)
+    return np.column_stack([np.interp(samples, along, path[:, axis]) for axis in range(path.shape[1])])
+
+
+def distances_to_segments(points: np.ndarray, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
+    """
+    The distance from every point to the nearest of a set of segments, in any dimension.
+
+    :param points: (N, D) query points.
+    :param starts: (S, D) segment start points.
+    :param ends: (S, D) segment end points.
+    :returns: (N,) distances, in the points' units.
+    """
+    directions = ends - starts
+    lengths = np.maximum(np.einsum("ij,ij->i", directions, directions), DIVISION_GUARD)
+    distances = np.empty(len(points), dtype=np.float64)
+    for first in range(0, len(points), DISTANCE_BLOCK_POINTS):
+        block = points[first:first + DISTANCE_BLOCK_POINTS]
+        offsets = block[:, None, :] - starts[None, :, :]
+        along = np.clip(np.einsum("psd,sd->ps", offsets, directions) / lengths, 0.0, 1.0)
+        gaps = offsets - along[:, :, None] * directions[None, :, :]
+        distances[first:first + len(block)] = np.sqrt(np.einsum("psd,psd->ps", gaps, gaps).min(axis=1))
+    return distances
+
+
+def draw_polyline(image: np.ndarray, points: np.ndarray, color, thickness: int = 1, closed: bool = True) -> None:
+    """
+    Draws a polyline into an RGB(A) float image in place.
+
+    :param image: (height, width, 3 or 4) float array.
+    :param points: (N, 2) (column, row) points.
+    :param color: RGB tuple 0..1.
+    :param thickness: Line thickness in pixels.
+    :param closed: Also draw the segment from the last point back to the first.
+    """
+    count = len(points)
+    for index in range(count if closed else count - 1):
+        draw_segment(image, points[index], points[(index + 1) % count], color, thickness)

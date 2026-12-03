@@ -13,13 +13,17 @@ A critic is a **fresh-context subagent**. It gets a fixed input set:
 | Input | Why |
 |---|---|
 | `loop-card.md` | the objective, the bar, the success condition |
+| `user-directions.md` — the **whole file, verbatim** | the user's own words; the *User directions* gate |
+| The `research/ADOPTED.md` rules that govern the part, verbatim | the *Adopted techniques* gate |
 | The part's entry from `progress.md` | what this round was trying to fix |
 | `reference/` — the target image(s) for this part's camera | the bar, as pixels |
 | `evidence/round-NN-<part>-<camera>.png` | our current result, from the **locked camera** |
 | `evidence/round-NN-<part>-metrics.json` | FPS, draw calls, console errors, load time, export metadata |
+| `evidence/round-NN-overlay.png` + `.json` *(modelled assets)* | the whole silhouette over the reference in every locked view and the whole-asset views, per-view IoU, largest missing / extra regions |
+| `coverage.json` + its `coverage-check` result *(modelled assets)* | the *Coverage* gate |
 | The **previous round's** screenshot and verdict for this part, when one exists | so scores are comparable and regressions are visible |
 | `components.md` when it exists | component-authority enforcement |
-| `cameras.md` | to confirm the evidence was shot from the locked transform |
+| `cameras.md` | to confirm the evidence was shot from the locked transform, and each solved view's residual (*Camera accuracy*) |
 | The pipeline's extra criteria (see the pipeline reference for the deliverable kind) | export boundary, GUID survival, etc. |
 
 **Reference first — before it opens any evidence.** The critic studies the target views that judge the part, at full
@@ -33,6 +37,16 @@ only be anchored to the target. The critic then compares each feature against th
 scale (its own crops and overlays — the builder's overlays are a convenience, not the judgment), and marks it MATCH,
 CLOSE (right shape, small offset — say how much) or WRONG/MISSING. It judges the target image itself, never a previous
 verdict's description of it.
+
+**Whole shape first — after DEFINING FEATURES, before any crop or detail score.** For a modelled asset the critic
+opens the overlay sheet and answers, for **every** locked view and every whole-asset reference view, one line:
+*does the whole shape match?* — `yes` / `no`, the view's IoU, and its largest missing and extra region (where, and %
+of the reference silhouette). `yes` needs IoU ≥ 0.90 **and** no single missing or extra region over 1 % of the
+reference silhouette's area (a loop card may tighten both); anything else is `no`. A view marked EVIDENCE-ONLY
+(*Camera accuracy*, below) is reported but neither scores nor caps. **Any `no` caps the part at 5.0 / 10 and makes
+the silhouette in that view GAP 01**, whatever the crops, stations or materials show. Close-up and station scoring
+come only after this step — a part can measure well at every station and still be the wrong overall shape. A round
+with no overlay sheet fails the *Shape fidelity* gate.
 
 **Station measurements — measure, never eyeball.** The Agent Reference's Blender guide (`unity-blender-cli.md`
 § 8.4b) makes station measurement the method for any model built from reference images; the loop adds that the
@@ -87,7 +101,8 @@ shape must never score near a pass on the strength of clean topology or material
 | **Integration Readiness** | 0–1 | Scale, orientation, pivot, naming, skinning hygiene. |
 
 **Shape caps (mandatory, this rubric):** any DEFINING FEATURE WRONG/MISSING in any judging view → Shape Fidelity
-≤ 2.0 and the **total ≤ 6.5**, whatever the other axes earn; two or more → total ≤ 5.5.
+≤ 2.0 and the **total ≤ 6.5**, whatever the other axes earn; two or more → total ≤ 5.5; the whole shape `no` in any
+scored view (§ 1, *Whole shape first*) → **total ≤ 5.0**.
 
 **Model / asset rubric** — for **asset parts** of a `unity` job with no same-object target (an original asset judged
 against a mood or style target) (an individual model: silhouette, UVs, bakes, materials, topology, rig) — **10 points**:
@@ -155,7 +170,11 @@ threshold AND every gate passes.**
 | **Component authority** | a protected `TOOLKIT.*` component was reimplemented, bypassed or deleted without the full replacement-evidence checklist in the round journal |
 | **Coding practices** | any code the round created or changed breaks the Agent Reference's **Coding Practices — ENFORCED**: TypeScript or JavaScript that is not clean and professional (needless `any` or loose typing, code converted to the other language unasked), one- or two-letter or obfuscated names (outside the allowed loop counters, axis/`uv` names, toolkit aliases and names that bind to exported data), dead code or leftover `console.log`, or code a developer new to the project could not read and maintain. **JSDoc never fails this gate**: list missing or thin JSDoc as a low-priority entry in the gap list. Quote the offending lines |
 | **Game UI performance** | any HUD, overlay or GUI the round created or changed breaks the Agent Reference's **Game UI Performance — ENFORCED**: a per-frame value (speed, RPM, needles, timers, bars, markers) set through React state, props, context or a store, or posted on the EventBus per frame; a state setter, `dispatch(` or `EventBus.PostMessage(` inside `requestAnimationFrame`, a frame-loop hook, a render observable or `update()`; `width` / `height` / `top` / `left` / `innerHTML` / SVG geometry written per frame or layout read in the loop; a Babylon GUI control assigned every frame without a changed-value check; a frame loop on a menu, splash, preloader or landing page, or driving motion CSS could do (a real-time hero that pauses off-screen and at rest is allowed); a HUD loop still writing while its HUD is hidden or the game is paused. Quote the offending lines |
-| **Shape fidelity** *(reference-match parts)* | any DEFINING FEATURE is WRONG/MISSING in any judging view, any station measurement is WRONG (> 6 %), or the round has no station evidence — a part with the wrong shape cannot pass, whatever it scores |
+| **User directions** | the round breaks any line of `user-directions.md` still in force (not superseded), or a brief carried a summary instead of the whole file — quote the line |
+| **Adopted techniques** | a `research/ADOPTED.md` rule that governs the part has no evidence in the round that it was followed — fail with the rule number (`R4`) |
+| **Shape fidelity** *(reference-match parts)* | any DEFINING FEATURE is WRONG/MISSING in any judging view, any station measurement is WRONG (> 6 %), or the round has no station evidence or no overlay sheet — a part with the wrong shape cannot pass, whatever it scores |
+| **Coverage** *(modelled assets)* | `coverage.json` is missing or older than the current decomposition, or `coverage-check` reports a reference silhouette region that belongs to no part |
+| **Camera accuracy** *(solved views)* | a view was scored whose solved camera has no recorded residual in `cameras.md`, or whose residual is over the threshold (`target-images.md` § 5) — that view is EVIDENCE-ONLY until re-solved |
 | **Assembly** *(modelled assets)* | a part floats, leaves a visible gap, or is not attached where the target shows it joined — measured by the `bt-blender` skill's `assembly_check`, never by eye alone |
 | **Asset QA** *(modelled assets)* | the `bt-blender` skill's `qa_check` reports an error the round introduced: z-fighting, inside-out or inconsistently wound faces, overlapping UVs where unique UVs are required, wrong texture colour space, more than four bone influences, empty material slots |
 | **Camera lock** | the evidence was not captured from the transform recorded in `cameras.md` |
@@ -165,9 +184,10 @@ threshold AND every gate passes.**
 
 ```
 PART: P3 Level lighting & atmosphere
+WHOLE SHAPE: n/a (scene part) — modelled assets: one line per view, e.g. side NO (0.86, nose missing 4.1 %)
 SCORE: 6.5 / 10   (Comp 1.5 · Light 1.5 · Mat 1.5 · Detail 1.5 · Motion 0.5)
 PREVIOUS: 5.0 / 10 (round 09)
-GATES: perf PASS · console PASS · authority PASS · camera PASS · export PASS
+GATES: perf PASS · console PASS · authority PASS · camera PASS · export PASS · directions PASS · adopted PASS
 VERDICT: FAIL
 TOP GAP: GAP 01 — key light elevation and colour temperature
 REGRESSION: none
@@ -202,6 +222,14 @@ technique, rebuilding rather than patching. Its journal names the research note 
 unsure how to approach a part at all researches the same way before its first round. Research never overrides the
 references: the technique stays only if the critic's measurements then show the part matching.
 
+**Research accumulates in a ledger.** The note's adopted techniques become numbered rules in
+`research/ADOPTED.md` (`workspace.md`) the same round — rule, source note, sources, date, the parts it governs. A
+new note adds or amends rules; it never replaces earlier ones, and a rule leaves only by a dated amendment giving the
+reason and evidence. Builder briefs quote the rules that govern the part; the *Adopted techniques* gate checks them.
+For a part modelled from reference images the ledger starts with the professional base method — blueprint setup,
+traced outlines, whole silhouette first (bt-blender's `blueprint`, `trace`, `overlay-sheet`); later research
+refines it, never drops it.
+
 Repetition without a changed strategy is a boundary event, not persistence. Two tiers, both with concrete
 triggers, both checked in the round protocol's gate check.
 
@@ -221,6 +249,10 @@ cannot express what the target shows. Make **one dramatic change**, grounded in 
 STRATEGY: <what is being thrown away and what replaces it>
 ```
 
+The swing throws away the **build**, never the method: `research/ADOPTED.md`, `user-directions.md` and the
+overlay discipline carry over unchanged. A "start over" brief that drops an adopted rule fails the *Adopted
+techniques* gate unless the ledger carries a dated amendment retiring it, with evidence.
+
 ### Tier 2 — STALLED
 
 Fires when the Tier 1 architectural swing scored **the same or worse**.
@@ -228,7 +260,7 @@ Fires when the Tier 1 architectural swing scored **the same or worse**.
 Response — **stop. Do not spend another round guessing at a different dramatic change.** Park the job,
 write the status, and escalate to the user with:
 
-- the target image and the two most recent evidence screenshots side by side,
+- the target image and the two most recent evidence screenshots side by side, with the latest overlay sheet (every view),
 - the standing gap list,
 - what the architectural swing changed and what it scored,
 - a specific question: is the current state good enough, or is something fundamental wrong with the target?

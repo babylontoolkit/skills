@@ -32,14 +32,18 @@ complete script: save it and run `node <skill>/scripts/bt-blender.mjs run recipe
    line.
    In one production vehicle build, a shoulder the reference rolled over about 40 mm was modelled with a
    chine of radius about 0. Five rounds of width fixes followed before anyone measured the radius.
-2. **Primary, secondary, tertiary.** Block the big masses, then the medium forms (panels, steps, housings), then
+2. **Blueprint and trace, then the whole silhouette.** Set the views up with `blueprint`, `trace` their outlines
+   and design lines, and lay the blockout on the traced curves (stamped, SKILL.md step 3). Check the whole
+   silhouette in every view with `overlay-sheet` before any cut or bevel: a region of a view no part covers is
+   a blockout error, not a detail to add later.
+3. **Primary, secondary, tertiary.** Block the big masses, then the medium forms (panels, steps, housings), then
    the small details (bolts, vents, labels). Every edge and vertex should have a job. Small details go into
    textures, trims or decals unless they change the silhouette at play size (section 8).
-3. **Choose the production route** (section 2) before the first cut. It decides whether cuts need clean
+4. **Choose the production route** (section 2) before the first cut. It decides whether cuts need clean
    quads (subdivision), whether booleans may stay as n-gons (mid-poly), and what the texture does.
-4. **Cut on topology that is ready for the cut** (section 3), or use a boolean the route allows (section 4).
-5. **Finish the edges and normals** (section 5), **then UVs, trims and decals** (section 6).
-6. **Measure and gate** (section 9): the edge radii on sections, stations and IoU, qa-check, and a render at
+5. **Cut on topology that is ready for the cut** (section 3), or use a boolean the route allows (section 4).
+6. **Finish the edges and normals** (section 5), **then UVs, trims and decals** (section 6).
+7. **Measure and gate** (section 9): the edge radii on sections, stations, the overlay sheet and IoU, qa-check, and a render at
    the in-game pixel height.
 
 ---

@@ -28,16 +28,21 @@ Every recipe below is a complete script. Run it with
    designed vehicle. Real dimensions beat any blueprint.
 2. **Set up the references and the scale** (section 2). The wheelbase sets every view's scale, so check the
    views agree (`view-consistency`) and settle the disagreements once.
-3. **Block out with a proxy box and four wheel cylinders** at the real dimensions. Camera-match the references,
-   and expect the first match to be wrong. Gate the blockout with `world-gate` and `stance_report` before any
-   detail (section 3).
-4. **Wheel arches and wheels first.** Arches and wheels are what the eye locks onto. Experienced vehicle artists
+3. **Blueprint and trace before any geometry** (SKILL.md step 3). `blueprint` puts the views at world scale,
+   `trace` turns their outlines and the picked design lines (roof line, belt line, plan edge, flank crease) into
+   world curves, and every part is built on them and stamped (`require_traces`). If the body is split into
+   parts, `coverage-check` proves every region of the side, top and front views belongs to one.
+4. **Block out the WHOLE silhouette first**: proxy masses on the traced curves plus four wheel cylinders at the
+   real dimensions. A vehicle's nose is the whole wedge, its side flanks included, blocked against the side, top
+   and front traces before any surfacing. Gate the blockout with `overlay-sheet` (no large red or blue region in
+   any view), `world-gate` and `stance_report` before any detail (section 3).
+5. **Wheel arches and wheels first.** Arches and wheels are what the eye locks onto. Experienced vehicle artists
    start the body at the wheel wells and work outwards.
-5. **Build the body shell** from the traced outlines (section 4). Cut panel lines last.
-6. **Model the wheels and the separate moving parts, and set every pivot** (sections 5 and 6).
-7. **Add the interior to what the camera sees** (section 7), then **LODs** (section 8), then export.
-8. **Check in orthographic views as well as perspective.** A body can look right in perspective and be wrong
-   in ortho.
+6. **Build the body shell** on the traced curves (section 4). Cut panel lines last.
+7. **Model the wheels and the separate moving parts, and set every pivot** (sections 5 and 6).
+8. **Add the interior to what the camera sees** (section 7), then **LODs** (section 8), then export.
+9. **Check in orthographic views as well as perspective.** A body can look right in perspective and be wrong
+   in ortho: the overlay sheet shows every view at once, every pass.
 
 ---
 

@@ -40,7 +40,8 @@ idiom bt-prototype uses with bt-hero — **pre-resolve everything at spec time s
 - **bt-spec:** the interview happens HERE, at spec time — the spec answers every loop-card slot (including
   `<NAME>`, `<DELIVERABLE KIND>`, the reference media or target-generation prompt, the locked cameras, the
   `OUT OF REACH` list and the boundaries) and writes the **pre-filled loop card** as a spec artifact
-  (e.g. `.agents/specs/<feature>/documents/<feature>_gauntlet-card.md`).
+  (e.g. `.agents/specs/<feature>/documents/<feature>_gauntlet-card.md`), quoting the user's own words about the job
+  verbatim under a `USER DIRECTIONS` heading.
 - **The whole-job round budget defaults to 100.** When the user has not named a maximum number of rounds for
   the whole job, the card's boundaries say **at most 100 rounds across the whole job, plus the stall ladder**.
   Never invent a smaller ceiling. In bt-spec's interview, offer 100 as the recommended answer and use the user's
@@ -67,6 +68,11 @@ idiom bt-prototype uses with bt-hero — **pre-resolve everything at spec time s
   evidence frames, round by round, into the feature's `snapshots/` and adds them to the feature dashboard as a
   progression only through `node <skills>/bt-execute/scripts/dashboard.mjs snapshot <feature-folder> T<n> --frame "snapshots/…|<stage>|<caption>"`
   (repeated per frame), then runs `dashboard.mjs check <feature-folder>` — never by writing snapshot JSON.
+- **The user's directions are relayed verbatim.** The card carries the user's own words about the job as quotations,
+  and `--card` seeds `user-directions.md` from them. Any direction the user gives during a plan run that touches the
+  job is recorded in the run log word for word and appended, the same moment and unedited, to the job's
+  `user-directions.md` (`workspace.md` format) before bt-execute re-enters the gauntlet — never paraphrased into the
+  task brief instead.
 
 bt-gauntlet never orchestrates bt-spec itself — composition is always initiated from the spec side.
 

@@ -38,7 +38,9 @@ Spec (paths relative to the spec file):
   }]
 }
 The station axis must be one of the view's two image axes; each station measures the silhouette extent
-along the other one.
+along the other one. A spec with "require_traces": "traces.json" (relative to the spec) first runs the trace
+gate: every measured object must carry the `bt_traces` stamp of that file's current contents
+(construction_kit.stamp_traces), or the tool fails without measuring.
 """
 import math
 import os
@@ -56,6 +58,7 @@ import numpy as np  # noqa: E402
 import construction_kit  # noqa: E402
 import image_measure  # noqa: E402
 import ortho_views  # noqa: E402
+import reference_traces  # noqa: E402
 import tool_common  # noqa: E402
 
 TOOL_NAME = "measure-stations"
@@ -471,6 +474,11 @@ def run(options) -> dict:
     needs_model = any(not view.get("frame") for view in views_spec)
     objects = tool_common.resolve_objects(options.objects or spec.get("objects")) if needs_model else []
     out_directory = os.path.abspath(options.out or os.path.join(spec_directory, "stations_evidence"))
+    trace_gate = reference_traces.required_traces_gate(spec, spec_directory, objects)
+    if trace_gate and not trace_gate["pass"]:
+        report = {"pass": False, "message": trace_gate["message"], "trace_gate": trace_gate, "views": []}
+        report["stations_json"] = tool_common.write_json(os.path.join(out_directory, "stations.json"), report)
+        return report
     views = [measure_view(view, objects, out_directory, spec_directory, options.supersample) for view in views_spec]
     summary = _summary(views)
     failing = (summary["stations"]["WRONG"] + summary["stations"]["MISSING"]
@@ -478,6 +486,8 @@ def run(options) -> dict:
     report = {"pass": failing == 0, "summary": summary, "views": views,
               "shading_continuity": _dihedral_report(objects, options.max_dihedral) if objects else {},
               "max_dihedral_degrees": options.max_dihedral}
+    if trace_gate:
+        report["trace_gate"] = trace_gate
     report["stations_json"] = tool_common.write_json(os.path.join(out_directory, "stations.json"), report)
     return report
 

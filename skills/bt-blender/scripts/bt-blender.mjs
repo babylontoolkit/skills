@@ -47,6 +47,10 @@ const BLENDER_BOILERPLATE = /^Blender \d|^Read prefs|^Read blend|^Blender quit|^
 const TOOLS = {
     'measure-stations': { script: 'measure_stations.py', description: 'grade model silhouettes against reference views station by station (MATCH / CLOSE / WRONG), corner radii, shading continuity' },
     'world-gate': { script: 'world_gate.py', description: 'world-scale silhouette gate: IoU and band differences against registered reference views' },
+    'blueprint': { script: 'blueprint.py', description: 'reference views as image planes at world scale, a camera per view, the known-size box; optional model-over-reference renders' },
+    'trace': { script: 'trace.py', description: 'trace every view\'s outline and named design curves into world coordinates (traces.json + previews)' },
+    'overlay-sheet': { script: 'overlay_sheet.py', description: 'whole-silhouette check: reference and model outlines for every view on one sheet, IoU, missing / extra regions' },
+    'coverage-check': { script: 'coverage_check.py', description: 'check the parts\' regions cover the whole reference silhouette: unclaimed regions and overlaps' },
     'view-consistency': { script: 'view_consistency.py', description: 'check the reference views agree with each other (and with known dimensions) before fitting' },
     'review-render': { script: 'review_render.py', description: 'contact sheet (clay, parts, wire) and a render at the in-game pixel height' },
     'qa-check': { script: 'qa_check.py', description: 'asset QA gate: z-fighting, floating parts, normals, topology, UVs, weights, materials' },

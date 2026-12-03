@@ -20,7 +20,10 @@ What is in it, by form language:
 - shared part operations the domain modules build on: boolean_cut (every cutter in one volume-checked
   cut, rim edges returned), radial_array (copies round an axis), lod_chain (decimated LODs that keep
   LOD0's custom normals);
-- measuring: world_vertices, section_points, section_extent, evaluated_volume, edges_between.
+- measuring: world_vertices, section_points, section_extent, evaluated_volume, edges_between;
+- blueprint and traces: load_blueprint (the reference views as image planes, from the `blueprint` tool),
+  load_traces (traced outlines and design curves, from the `trace` tool) and stamp_traces (marks the parts
+  built on them; a spec's "require_traces" gates on the stamp).
 
 Everything works on data (bmesh, mesh attributes, modifiers) except smart_unwrap, which needs the UV
 operator. Lengths are metres; Blender is Z-up and the model faces -Y (glTF / BabylonJS forward).
@@ -31,6 +34,7 @@ section with keystone follows NASA OpenVSP's cross-section definitions. sdf_infl
 superellipse inflate field of colinurbs/claude-modeling-skills -- see sdf_inflate for its notice.
 """
 import math
+import os
 import warnings
 
 import bmesh
@@ -40,6 +44,7 @@ from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
 import geometry_nodes_builders as gn
+import reference_traces
 
 # A corner radius of 0 becomes a fillet this share of the section size, so every section keeps the same
 # point count for lofting. Mark that edge sharp if it must read crisp.
@@ -115,6 +120,9 @@ QUAD_CORNERS = 4
 CENTRIPETAL_EXPONENT = 0.5
 
 AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
+
+# Collection the `blueprint` tool puts the reference image planes, view cameras and reference box in.
+BLUEPRINT_COLLECTION = "_Blueprint"
 
 
 # --- scene -------------------------------------------------------------------------------------------------
@@ -1708,3 +1716,55 @@ def _close_pinches(obj: bpy.types.Object, step: float) -> None:
     remesh.voxel_size = step
     remesh.use_smooth_shade = True
     apply_modifiers(obj)
+
+
+# --- blueprint and traces ----------------------------------------------------------------------------------
+
+def load_blueprint(path: str) -> bpy.types.Collection:
+    """
+    Appends the blueprint made by the `blueprint` tool (the reference images as planes at world scale in their
+    view planes, an orthographic camera per view and the wire box at the known dimensions) into the current
+    scene, so a build script models over the references. Every blueprint object's name starts with "_", so no
+    tool measures or exports it.
+
+    :param path: The blueprint .blend.
+    :returns: The linked-in blueprint collection.
+    :raises FileNotFoundError: when the file does not exist.
+    :raises ValueError: when the file holds no blueprint collection.
+    """
+    absolute = os.path.abspath(path)
+    if not os.path.isfile(absolute):
+        raise FileNotFoundError(f"blueprint not found: {absolute} (run the blueprint tool first)")
+    with bpy.data.libraries.load(absolute, link=False) as (source, target):
+        if BLUEPRINT_COLLECTION not in source.collections:
+            raise ValueError(f"{absolute} has no '{BLUEPRINT_COLLECTION}' collection")
+        target.collections = [BLUEPRINT_COLLECTION]
+    collection = target.collections[0]
+    bpy.context.scene.collection.children.link(collection)
+    return collection
+
+
+def load_traces(path: str) -> reference_traces.TraceSet:
+    """
+    Reads the `trace` tool's traces.json: named design curves as (N, 3) world points (`.curve(name)`,
+    `.curves`), each view's outline on its plane (`.outline(view)`, `.outline_points(view, depth)`), and
+    station lookups (`.outline_boundary(view, axis, value, side)`, `.outline_extent(view, axis, value)`).
+    Lay blockout sections, cage lines and loft rails on these, then `stamp_traces` the parts.
+
+    :param path: traces.json.
+    :returns: The TraceSet.
+    """
+    return reference_traces.load_traces(path)
+
+
+def stamp_traces(objects, path: str) -> str:
+    """
+    Marks parts as built on a traces file: writes its SHA-256 to each object's `bt_traces` custom property.
+    When a spec carries "require_traces", `world-gate` and `measure-stations` fail any measured part whose
+    stamp is missing or belongs to an older traces file. Stamp only what was really built on the curves.
+
+    :param objects: The parts.
+    :param path: traces.json.
+    :returns: The SHA-256 written.
+    """
+    return reference_traces.stamp_objects(objects, path)

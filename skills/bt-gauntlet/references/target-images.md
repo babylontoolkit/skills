@@ -180,3 +180,30 @@ with exactly one locked camera, recorded in `.agents/gauntlet/<name>/cameras.md`
 - Evidence not captured from a locked transform is **inadmissible** — it fails the camera-lock gate.
 
 Add a camera mid-run only by amendment, and generate its target at the same time.
+
+### The camera-accuracy gate — solved views
+
+A view whose camera is **solved** from a reference image (a three-quarter view, a photo — anything not a true
+orthographic or a camera you placed yourself) is only a fair comparison if the solve is good. A weak solve makes
+"the same angle" a different angle, and every overlay, station and score from it misleads. So every solved locked
+camera records its **reprojection residual** in `cameras.md` — RMS of the known points (or the silhouette edge
+distance, for a silhouette solve), in pixels and as **% of the reference's longer side**:
+
+```markdown
+| Name        | Target               | Solve                      | Residual RMS        | Status        |
+|-------------|----------------------|----------------------------|---------------------|---------------|
+| gauntlet_34 | reference/3q-01.png  | 14 known points, 2026-11-02 | 31 px (1.6 %)       | EVIDENCE-ONLY |
+| gauntlet_34 | reference/3q-01.png  | re-solve, 22 points, 2026-11-06 | 9 px (0.45 %)  | SCORED (amendment A3) |
+```
+
+- **Threshold: RMS ≤ 1 % of the reference's longer side** (the loop card may tighten it). 1 % of a 2048 px reference
+  is ~20 px — about the 3 % station MATCH tolerance on a part spanning a third of the frame, so a worse solve hides
+  errors the stations exist to catch.
+- **Above the threshold the view is EVIDENCE-ONLY**: it appears on the overlay sheet, marked so, but never scores,
+  never caps, and never counts as a match — until it is re-solved under the threshold. Orthographic views and
+  cameras you placed have no residual to record.
+- **Re-solving** uses more or better correspondences against the reference. A **silhouette-based re-solve against the
+  built asset** is allowed only by a dated amendment in `cameras.md` — it fits the camera to our model, so it can
+  hide a shape error — and that amendment **resets that view's score history only**.
+- A view scored without a residual on record, or above the threshold, fails the critic's *Camera accuracy* gate
+  (`critic-rubrics.md` § 2.3).

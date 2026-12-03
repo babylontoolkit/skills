@@ -368,8 +368,29 @@ part mask at the same scale — and write `evidence/round-NN-<part>-stations.jso
 (`critic-rubrics.md` § 1, *Station measurements*). The builder iterates on these numbers before it hands the round to
 the critic; the critic verifies them.
 
+#### 5. The overlay sheet — whole silhouette, every view, every round (modelled assets)
+
+Stations come after the whole shape, never instead of it. From this round's locked-camera captures, build ONE sheet
+that lays our outline over the reference on **every** locked view plus the whole-asset reference views (e.g. each
+panel of a turnaround sheet):
+
+```bash
+overlay-sheet --pair side=reference/side.png,evidence/round-12-side.png \
+              --pair front=reference/front.png,evidence/round-12-front.png \
+              --pair 3q=reference/3q-01.png,evidence/round-12-3q.png \
+              --out .agents/gauntlet/<name>/evidence/round-12-overlay.png
+# straight views straight from the Blender twin instead:  overlay-sheet --spec refs/spec.json --model asset.blend --out …
+```
+
+It reports per-view IoU, reference-only / model-only % and the largest missing and extra regions; keep its JSON
+beside the PNG. Mark views whose solved camera fails the camera-accuracy gate EVIDENCE-ONLY
+(`target-images.md` § 5). Then open the sheet, every view, and write the orchestrator's whole-shape paragraph in the
+round journal before the critic is spawned (`SKILL.md`, round step 4).
+
 For modelled assets the builder's toolbox is the **`bt-blender`** skill: its construction kit (lofted rounded
-sections, subdivision cages, bevels) builds the part, and its `measure_stations` (size and form), `world_gate`
+sections, subdivision cages, bevels) builds the part, `blueprint` and `trace` set up the registered references and
+their traced outlines, and its `overlay-sheet` (whole silhouette, every view), `coverage-check` (every reference
+region owned by a part — run at decomposition), `measure_stations` (size and form), `world_gate`
 (silhouette at true world scale), `review_render` (the asset at its in-game pixel height), `assembly_check` and
 `qa_check` produce the round's evidence. A model that will be exported as glTF is also run through its Khronos
 validation at each export checkpoint.
@@ -471,8 +492,8 @@ evidence mode.**
 
 ### In-loop rounds (Unity snapshot)
 
-**Inputs:** the Unity camera snapshot(s), the `UnityStats` metrics, **the bake tier**, and the previous
-round's snapshot and verdict.
+**Inputs:** the Unity camera snapshot(s), the `UnityStats` metrics, **the bake tier**, the overlay sheet (modelled
+assets), and the previous round's snapshot and verdict.
 
 | Gate | Fails when |
 |---|---|
