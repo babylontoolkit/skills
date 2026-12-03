@@ -221,7 +221,7 @@ Higgsfield API (`node "$HF_API" <model-path> … --out <dir>`, then move the sav
 `Assets/Textures/<map>.png`), or the Higgsfield CLI (`node scripts/hf-generate.mjs <model> … --out Assets/Textures/<map>.png`),
 per `target-images.md` §1a. Substituting
 procedural noise or flat colours for maps the target needs is a gate failure, and the commonest reason an
-asset reads as plastic.
+asset reads as plastic. Image generation through the project's configured generation tools (kie by default, Higgsfield) for textures, decals and art is **authorised asset generation, not a "paid service" needing approval** — a spec, plan or loop card never bans it unless the user does, and a ban on image-to-3D (generated meshes) never extends to 2D image generation.
 
 **Image → starting mesh.** When a model part starts from nothing, an image-to-3D model can turn the locked
 target's subject into a GLB blockout. Pick the generator in this order and record it in `pipeline.md`:
@@ -360,6 +360,20 @@ triangle/vertex counts, material and texture counts, texture memory, texel densi
 vertex, whether weights normalise to 1.0, LOD chain ratios. These are **Unity-side indicators, not the
 BabylonJS perf gate**; they catch a scene going wildly heavy, they do not predict browser FPS.
 
+#### 4. Measure the part against the references (reference-match parts)
+
+When the part is modelled from reference views, measure it at stations along its length in every judging view —
+the reference's edges traced on the full-resolution image, ours from the locked-camera frame or the Blender twin's
+part mask at the same scale — and write `evidence/round-NN-<part>-stations.json` with annotated images
+(`critic-rubrics.md` § 1, *Station measurements*). The builder iterates on these numbers before it hands the round to
+the critic; the critic verifies them.
+
+For modelled assets the builder's toolbox is the **`bt-blender`** skill: its construction kit (lofted rounded
+sections, subdivision cages, bevels) builds the part, and its `measure_stations` (size and form), `world_gate`
+(silhouette at true world scale), `review_render` (the asset at its in-game pixel height), `assembly_check` and
+`qa_check` produce the round's evidence. A model that will be exported as glTF is also run through its Khronos
+validation at each export checkpoint.
+
 That is the whole in-loop verify. Seconds, not minutes.
 
 ### 6.B Checkpoint verification — export + browser (at milestones)
@@ -450,7 +464,9 @@ evidence.
 ## 7. Extra critic inputs and gates
 
 Added to the standard contract in `critic-rubrics.md`. **Which rubric applies depends on the part**: scene
-parts use the scene/level rubric, asset parts use the model/asset rubric. **Which gates apply depends on the
+parts use the scene/level rubric; asset parts judged against a locked target of the same object use the
+**reference-match model rubric** with its shape caps and the shape-fidelity gate; other asset parts use the
+model/asset rubric. **Which gates apply depends on the
 evidence mode.**
 
 ### In-loop rounds (Unity snapshot)

@@ -41,6 +41,19 @@ idiom bt-prototype uses with bt-hero — **pre-resolve everything at spec time s
   `<NAME>`, `<DELIVERABLE KIND>`, the reference media or target-generation prompt, the locked cameras, the
   `OUT OF REACH` list and the boundaries) and writes the **pre-filled loop card** as a spec artifact
   (e.g. `.agents/specs/<feature>/documents/<feature>_gauntlet-card.md`).
+- **The whole-job round budget defaults to 100.** When the user has not named a maximum number of rounds for
+  the whole job, the card's boundaries say **at most 100 rounds across the whole job, plus the stall ladder**.
+  Never invent a smaller ceiling. In bt-spec's interview, offer 100 as the recommended answer and use the user's
+  number if they give one. A Quick Plan that asks no questions writes 100 and lists it under its assumptions.
+  The job is resumable and the stall ladder stops a part that has stopped improving, so a large ceiling costs
+  nothing until rounds are actually spent. It also keeps a fidelity job from parking on a budget the user never
+  chose. This is separate from the per-invocation `--rounds:N` cap (default 5; a card may set its own, such as
+  6), which only decides how often the job parks and re-enters. Raising or lowering the ceiling later is a dated
+  amendment to the job's `loop-card.md`, and the round counter never resets.
+- **Image generation is in scope by default.** Generation through the project's configured generation tools (kie by default, Higgsfield) for textures, decals and art is **authorised asset generation, not a "paid service" needing approval** — a spec, plan or loop card never bans it unless the user does, and a ban on image-to-3D (generated meshes) never extends to 2D image generation.
+  The card's permission boundaries (no purchases, no paid services) do not cover it; the user's own words do. When
+  the user rules out image-to-3D, the card says so in those words and still allows textures, decals and livery art
+  to be generated.
 - **bt-plan:** the gauntlet becomes one task (usually the last), whose Details invoke
   `/bt-gauntlet --card:.agents/specs/<feature>/documents/<feature>_gauntlet-card.md --rounds:N`. Its **Acceptance** is observable:
   "gauntlet job `<name>` reports DONE — success condition met and the integration critic passed — as

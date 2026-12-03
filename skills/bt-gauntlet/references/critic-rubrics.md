@@ -22,6 +22,32 @@ A critic is a **fresh-context subagent**. It gets a fixed input set:
 | `cameras.md` | to confirm the evidence was shot from the locked transform |
 | The pipeline's extra criteria (see the pipeline reference for the deliverable kind) | export boundary, GUID survival, etc. |
 
+**Reference first — before it opens any evidence.** The critic studies the target views that judge the part, at full
+resolution, and writes a **DEFINING FEATURES** list: the part's outline in each judging view, its proportions, and
+every signature feature with its shape, position, size and orientation, in measurable terms (pixels on the named
+reference, angles, ratios). It also states each surface's **form language** — rounded and flowing (edges rolling
+over a radius, highlights sweeping continuously), faceted (flat planes meeting at crisp creases), or a mix with named
+crisp lines — read from the highlights and shading, not only the outline. Labelling a rounded surface "faceted" sends
+every later round building the wrong form. The list is fixed before the critic sees our result or the previous verdict, so it can
+only be anchored to the target. The critic then compares each feature against the evidence, view by view, at the same
+scale (its own crops and overlays — the builder's overlays are a convenience, not the judgment), and marks it MATCH,
+CLOSE (right shape, small offset — say how much) or WRONG/MISSING. It judges the target image itself, never a previous
+verdict's description of it.
+
+**Station measurements — measure, never eyeball.** The Agent Reference's Blender guide (`unity-blender-cli.md`
+§ 8.4b) makes station measurement the method for any model built from reference images; the loop adds that the
+critic re-checks the numbers. When a part is modelled from a set of reference views, every round's evidence includes the part measured at **stations** along its length in every judging view: width in the front
+and top views, height and thickness in the side view, depth where a view shows it. Each station gives reference
+against ours at that view's own scale, with the delta in pixels, metres and percent, and the station lines drawn on
+both images (`evidence/round-NN-<part>-stations.json` + `round-NN-<part>-stations-<view>.png`). Whole-silhouette IoU
+cannot replace this: a part can sit in the right place, be 15 % too fat, and still score a good IoU. Stations
+measure **form** as well as size: at two or three stations per part, also measure the cross-section's corner radii
+and judge whether the shading rolls continuously or breaks into flat facets. A part that is rounded in the reference
+and blocky or faceted in ours is a WRONG defining feature, whatever its widths measure. Grade each
+station **MATCH** ≤ 3 % (or ≤ 1 cm), **CLOSE** ≤ 6 %, **WRONG** > 6 %. A WRONG station is a WRONG defining feature
+(the outline of that view), and missing station evidence fails the shape-fidelity gate. Where two reference views
+genuinely disagree, grade that dimension against the split the loop recorded, not against either view alone.
+
 **It must never see:** the builder's rationale, its chain of decisions, its summary of what it did, its
 own claim of success, or the round journal's narrative. The critic grades pixels, numbers and behaviour —
 never effort or intent.
@@ -48,7 +74,23 @@ table applies.
 | **Detail & Density** | 0–2 | Set dressing, clutter, wear, edge damage, decals, scatter, small-scale variation. Does the frame hold up under a fine-toothed comb? |
 | **Motion & Life** | 0–1 | Animation, wind, particles, flicker, ambient movement. Score `n/a` and redistribute to Detail when the part is genuinely static. |
 
-**Model / asset rubric** — for **asset parts** of a `unity` job (an individual model: silhouette, UVs, bakes, materials, topology, rig) — **10 points**:
+**Reference-match model rubric** — the default for **asset parts judged against a locked target of the same object**
+(a turnaround, orthographic views, a product shot): fidelity to the target dominates, because a part with the wrong
+shape must never score near a pass on the strength of clean topology or materials — **10 points**:
+
+| Axis | Points | What it covers |
+|---|---|---|
+| **Shape Fidelity** | 0–4 | Outline and proportions in **every** judging view (camera-solved views included), and every DEFINING FEATURE's shape, position, size and orientation against the target. |
+| **Surface & Material** | 0–2 | Material separation and read, roughness/metal, normal detail, seams, no stretched UVs. |
+| **Detail Density** | 0–2 | Panel lines, bevels, small forms, wear — where the target has them. |
+| **Topology & Efficiency** | 0–1 | Triangle budget, clean normals, LOD chain. |
+| **Integration Readiness** | 0–1 | Scale, orientation, pivot, naming, skinning hygiene. |
+
+**Shape caps (mandatory, this rubric):** any DEFINING FEATURE WRONG/MISSING in any judging view → Shape Fidelity
+≤ 2.0 and the **total ≤ 6.5**, whatever the other axes earn; two or more → total ≤ 5.5.
+
+**Model / asset rubric** — for **asset parts** of a `unity` job with no same-object target (an original asset judged
+against a mood or style target) (an individual model: silhouette, UVs, bakes, materials, topology, rig) — **10 points**:
 
 | Axis | Points | What it covers |
 |---|---|---|
@@ -84,6 +126,17 @@ Rules the critic must follow:
   card — swap to layered alpha-tested branch planes with a translucency map."
 - **Say when something needs to be thrown away.** If the model, layout or lighting rig needs a full
   redesign, say so. Do not sugarcoat and do not settle.
+- **Order a model's gaps by the fix order, then by impact.** For a modelled asset the fixes land in this
+  order, because each step changes what the next is judged on: **camera → silhouette → form (blockiness,
+  rounding) → materials → lighting → features → micro-detail.** A materials gap never outranks an open
+  silhouette or form gap.
+- **Name primitive soup.** A model that reads as an assembly of boxes, cylinders and spheres, with new
+  primitives added after the blockout where the target shows one continuous surface built by loft, spin,
+  subdivision or a bevelled section, is a form gap even when every measurement passes. Say which surfaces
+  should be one continuous build and with which technique.
+- **Show differences in colour.** For silhouette and form gaps, the critic's own evidence includes a coloured
+  difference overlay (reference-only pixels in one colour, ours-only in another) and a zoomed crop at the
+  station, so the builder sees exactly where and by how much.
 - **Stay inside the reachable set.** The loop card's `OUT OF REACH` list names things the pipeline
   physically cannot deliver (§ target-image reachability in `SKILL.md`). Do not raise gaps against those.
 
@@ -102,6 +155,9 @@ threshold AND every gate passes.**
 | **Component authority** | a protected `TOOLKIT.*` component was reimplemented, bypassed or deleted without the full replacement-evidence checklist in the round journal |
 | **Coding practices** | any code the round created or changed breaks the Agent Reference's **Coding Practices — ENFORCED**: TypeScript or JavaScript that is not clean and professional (needless `any` or loose typing, code converted to the other language unasked), one- or two-letter or obfuscated names (outside the allowed loop counters, axis/`uv` names, toolkit aliases and names that bind to exported data), dead code or leftover `console.log`, or code a developer new to the project could not read and maintain. **JSDoc never fails this gate**: list missing or thin JSDoc as a low-priority entry in the gap list. Quote the offending lines |
 | **Game UI performance** | any HUD, overlay or GUI the round created or changed breaks the Agent Reference's **Game UI Performance — ENFORCED**: a per-frame value (speed, RPM, needles, timers, bars, markers) set through React state, props, context or a store, or posted on the EventBus per frame; a state setter, `dispatch(` or `EventBus.PostMessage(` inside `requestAnimationFrame`, a frame-loop hook, a render observable or `update()`; `width` / `height` / `top` / `left` / `innerHTML` / SVG geometry written per frame or layout read in the loop; a Babylon GUI control assigned every frame without a changed-value check; a frame loop on a menu, splash, preloader or landing page, or driving motion CSS could do (a real-time hero that pauses off-screen and at rest is allowed); a HUD loop still writing while its HUD is hidden or the game is paused. Quote the offending lines |
+| **Shape fidelity** *(reference-match parts)* | any DEFINING FEATURE is WRONG/MISSING in any judging view, any station measurement is WRONG (> 6 %), or the round has no station evidence — a part with the wrong shape cannot pass, whatever it scores |
+| **Assembly** *(modelled assets)* | a part floats, leaves a visible gap, or is not attached where the target shows it joined — measured by the `bt-blender` skill's `assembly_check`, never by eye alone |
+| **Asset QA** *(modelled assets)* | the `bt-blender` skill's `qa_check` reports an error the round introduced: z-fighting, inside-out or inconsistently wound faces, overlapping UVs where unique UVs are required, wrong texture colour space, more than four bone influences, empty material slots |
 | **Camera lock** | the evidence was not captured from the transform recorded in `cameras.md` |
 | **Pipeline gate** | whatever the deliverable kind's pipeline reference declares (export-boundary integrity, GUID survival, licence tier …) |
 
@@ -124,8 +180,9 @@ REGRESSION: none
 The critic is fresh-context, but it is **not** memoryless about the score. It always receives the previous
 round's screenshot and verdict for that part, with this instruction:
 
-> Maintain consistency with the prior judgment — the same axes, the same standards, so the two scores are
-> comparable. Do not feel obliged to match or increase the score. **If the product regressed, score it
+> Score first from your own reference-first comparison; only then read the previous verdict and explain any
+> difference from its score. Maintain consistency with the prior judgment — the same axes, the same standards, so the
+> two scores are comparable. Do not feel obliged to match or increase the score. **If the product regressed, score it
 > worse and say what regressed.**
 
 Without this, round-over-round scores are not on the same scale, and the no-improvement counter in
@@ -134,6 +191,16 @@ Without this, round-over-round scores are not on the same scale, and the no-impr
 ---
 
 ## 4. The stall ladder
+
+**Research trigger — earlier than the ladder.** When a gap the critic named in one round is still in the next
+round's gap list, it has survived a fix round. Before the builder touches it again, it researches how professional
+technical artists handle that situation; for Blender or Unity work that means Blender and Unity technical artists.
+The research is a thorough web search across several independent professional sources (official manuals,
+artist and studio breakdowns, Polycount, 80.lv, GDC talks, technical-artist write-ups). The builder writes the
+findings with their sources to `.agents/gauntlet/<name>/research/<part>-<topic>.md`, and the next round adopts the
+technique, rebuilding rather than patching. Its journal names the research note and the technique used. A builder
+unsure how to approach a part at all researches the same way before its first round. Research never overrides the
+references: the technique stays only if the critic's measurements then show the part matching.
 
 Repetition without a changed strategy is a boundary event, not persistence. Two tiers, both with concrete
 triggers, both checked in the round protocol's gate check.
@@ -148,7 +215,7 @@ Fires when **either** is true for a part:
 Response — **incremental tweaks are forbidden for the next round on that part.** Step back and look for the
 architectural cause: the assets are simply not good enough; the lighting rig is wrong in kind, not degree;
 the camera is in the wrong place; the layout does not match the target's structure; the material system
-cannot express what the target shows. Make **one dramatic change** and record it in the round journal as:
+cannot express what the target shows. Make **one dramatic change**, grounded in the research note for that gap (the research trigger above has always fired by now), and record it in the round journal as:
 
 ```
 STRATEGY: <what is being thrown away and what replaces it>
