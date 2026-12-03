@@ -229,6 +229,10 @@ reason and evidence. Builder briefs quote the rules that govern the part; the *A
 For a part modelled from reference images the ledger starts with the professional base method — blueprint setup,
 traced outlines, whole silhouette first (bt-blender's `blueprint`, `trace`, `overlay-sheet`); later research
 refines it, never drops it.
+Trace evidence is the `trace-adherence` evidence, never the stamp: a trace stamp written outside the build (a
+separate stamping step, or after a gate refusal) is an *Adopted techniques* gate FAIL, and the critic reads the
+trace gate's adherence results (`adherence_<view>.png`, off-trace stretches, curve shares) to judge "built on the
+traces".
 
 Repetition without a changed strategy is a boundary event, not persistence. Two tiers, both with concrete
 triggers, both checked in the round protocol's gate check.

@@ -49,6 +49,7 @@ const TOOLS = {
     'world-gate': { script: 'world_gate.py', description: 'world-scale silhouette gate: IoU and band differences against registered reference views' },
     'blueprint': { script: 'blueprint.py', description: 'reference views as image planes at world scale, a camera per view, the known-size box; optional model-over-reference renders' },
     'trace': { script: 'trace.py', description: 'trace every view\'s outline and named design curves into world coordinates (traces.json + previews)' },
+    'trace-adherence': { script: 'trace_adherence.py', description: 'check stamped geometry follows the traces: outline distances per view (mean / p95 / max, stretches over tolerance) and named curves to the surface' },
     'overlay-sheet': { script: 'overlay_sheet.py', description: 'whole-silhouette check: reference and model outlines for every view on one sheet, IoU, missing / extra regions' },
     'coverage-check': { script: 'coverage_check.py', description: 'check the parts\' regions cover the whole reference silhouette: unclaimed regions and overlaps' },
     'view-consistency': { script: 'view_consistency.py', description: 'check the reference views agree with each other (and with known dimensions) before fitting' },

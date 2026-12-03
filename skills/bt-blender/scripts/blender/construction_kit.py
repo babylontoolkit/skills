@@ -22,8 +22,9 @@ What is in it, by form language:
   LOD0's custom normals);
 - measuring: world_vertices, section_points, section_extent, evaluated_volume, edges_between;
 - blueprint and traces: load_blueprint (the reference views as image planes, from the `blueprint` tool),
-  load_traces (traced outlines and design curves, from the `trace` tool) and stamp_traces (marks the parts
-  built on them; a spec's "require_traces" gates on the stamp).
+  load_traces (traced outlines and design curves, from the `trace` tool; records the curves read) and
+  stamp_traces (marks the parts built on them with the curves the build read; a spec's "require_traces"
+  gates on the stamp and on the geometry following the traces).
 
 Everything works on data (bmesh, mesh attributes, modifiers) except smart_unwrap, which needs the UV
 operator. Lengths are metres; Blender is Z-up and the model faces -Y (glTF / BabylonJS forward).
@@ -1749,7 +1750,8 @@ def load_traces(path: str) -> reference_traces.TraceSet:
     Reads the `trace` tool's traces.json: named design curves as (N, 3) world points (`.curve(name)`,
     `.curves`), each view's outline on its plane (`.outline(view)`, `.outline_points(view, depth)`), and
     station lookups (`.outline_boundary(view, axis, value, side)`, `.outline_extent(view, axis, value)`).
-    Lay blockout sections, cage lines and loft rails on these, then `stamp_traces` the parts.
+    Every curve and view read is recorded (`.accessed_curves`, `.accessed_views`). Lay blockout sections, cage
+    lines and loft rails on these, then `stamp_traces(parts, path, curves_used=traces.accessed_curves)`.
 
     :param path: traces.json.
     :returns: The TraceSet.
@@ -1757,14 +1759,21 @@ def load_traces(path: str) -> reference_traces.TraceSet:
     return reference_traces.load_traces(path)
 
 
-def stamp_traces(objects, path: str) -> str:
+def stamp_traces(objects, path: str, curves_used=None, views_used=None) -> str:
     """
-    Marks parts as built on a traces file: writes its SHA-256 to each object's `bt_traces` custom property.
-    When a spec carries "require_traces", `world-gate` and `measure-stations` fail any measured part whose
-    stamp is missing or belongs to an older traces file. Stamp only what was really built on the curves.
+    Marks parts as built on a traces file: writes its SHA-256 to each object's `bt_traces` custom property and
+    the curves and views the build read to `bt_traces_provenance`. Call it from the build script, on the parts
+    it just built from the traces, never from a separate stamping step. When a spec carries "require_traces",
+    `world-gate` and `measure-stations` fail any measured part whose stamp is missing or stale, or whose geometry
+    leaves the traced outlines or the curves the spec's "trace_adherence" lists; a stamp without curves is
+    reported as an attestation only, and fails when the spec lists "trace_adherence".
 
     :param objects: The parts.
     :param path: traces.json.
+    :param curves_used: The curve names the build read: pass `traces.accessed_curves`.
+    :param views_used: The traced views whose outlines it read (`traces.accessed_views`); default: the views
+        the used curves were picked in or paired with.
     :returns: The SHA-256 written.
+    :raises KeyError: for a curve or view the traces file does not have.
     """
-    return reference_traces.stamp_objects(objects, path)
+    return reference_traces.stamp_objects(objects, path, curves_used, views_used)

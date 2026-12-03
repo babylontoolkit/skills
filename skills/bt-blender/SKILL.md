@@ -1,6 +1,6 @@
 ---
 name: bt-blender
-description: "The Babylon Toolkit Blender Skill models game assets from reference images in headless Blender, measured instead of eyeballed. It writes the brief, checks that the reference views agree with each other, sets them up as a blueprint at real scale and traces their outlines and design curves into world coordinates (parts built on the traces are stamped, and the gates fail unstamped parts), checks that every region of the reference belongs to a part, blocks out the whole silhouette first, then builds it with a tested construction kit (rounded sections with real corner radii lofted through measured stations, lathed and traced parts, subdivision cages whose holding loops hit a target radius and whose shrinkage is corrected to the measured sizes, radius-driven bevels, smooth shading with crisp design lines, welds that keep hard edges, moulded parts inflated from one silhouette). Every step is graded against the references: station widths MATCH / CLOSE / WRONG, corner radii (equal depth on the model, circle fit on images), shading continuity, a world-scale silhouette IoU gate, a one-sheet overlay of reference and model outlines in every view (IoU, missing and extra regions), and a render at the asset's real in-game pixel height. Before export it runs an asset QA gate (z-fighting, floating parts, flipped or inside-out normals, topology, UV overlap, empty material slots, skin weights) and an assembly check (gaps, embed depth, required attachments, spec sizes). It exports glTF / GLB for BabylonJS (float bakes converted to sRGB bytes, tangents, Geometry Nodes instances realised or GPU-instanced, optional Draco / meshopt / WebP, Khronos glTF-Validator) or FBX by the Unity case table (static, animated, rigged, Unity-sourced), re-imports to prove the size, and writes JSON evidence for every gate. Eleven domain references with tested helper modules cover hard surface, vehicles, environments, characters, rigging and animation, sculpting and retopology, UVs and PBR bakes, Geometry Nodes, procedural generation, engine export and art style. Use when an asset has to be built or rebuilt in Blender from reference images or a sketch sheet (e.g. `/bt-blender build the moulded housing from refs/housing --length 0.42`, `/bt-blender measure model.blend against refs/spec.json`, `/bt-blender qa build/asset.glb`)."
+description: "The Babylon Toolkit Blender Skill models game assets from reference images in headless Blender, measured instead of eyeballed. It writes the brief, checks that the reference views agree with each other, sets them up as a blueprint at real scale and traces their outlines and design curves into world coordinates (parts built on the traces are stamped from the build with the curves it read, and the gates fail unstamped parts and stamped parts whose geometry leaves the traced outlines or curves), checks that every region of the reference belongs to a part, blocks out the whole silhouette first, then builds it with a tested construction kit (rounded sections with real corner radii lofted through measured stations, lathed and traced parts, subdivision cages whose holding loops hit a target radius and whose shrinkage is corrected to the measured sizes, radius-driven bevels, smooth shading with crisp design lines, welds that keep hard edges, moulded parts inflated from one silhouette). Every step is graded against the references: station widths MATCH / CLOSE / WRONG, corner radii (equal depth on the model, circle fit on images), shading continuity, a world-scale silhouette IoU gate, a one-sheet overlay of reference and model outlines in every view (IoU, missing and extra regions), and a render at the asset's real in-game pixel height. Before export it runs an asset QA gate (z-fighting, floating parts, flipped or inside-out normals, topology, UV overlap, empty material slots, skin weights) and an assembly check (gaps, embed depth, required attachments, spec sizes). It exports glTF / GLB for BabylonJS (float bakes converted to sRGB bytes, tangents, Geometry Nodes instances realised or GPU-instanced, optional Draco / meshopt / WebP, Khronos glTF-Validator) or FBX by the Unity case table (static, animated, rigged, Unity-sourced), re-imports to prove the size, and writes JSON evidence for every gate. Eleven domain references with tested helper modules cover hard surface, vehicles, environments, characters, rigging and animation, sculpting and retopology, UVs and PBR bakes, Geometry Nodes, procedural generation, engine export and art style. Use when an asset has to be built or rebuilt in Blender from reference images or a sketch sheet (e.g. `/bt-blender build the moulded housing from refs/housing --length 0.42`, `/bt-blender measure model.blend against refs/spec.json`, `/bt-blender qa build/asset.glb`)."
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
@@ -50,6 +50,7 @@ The result is the stdout line starting `BT_BLENDER_RESULT `. Your own build scri
 | `view-consistency` | `view_consistency.py` | Do the reference views agree with each other and with the known size? |
 | `blueprint` | `blueprint.py` | The reference views as image planes at world scale in their view planes, a camera per view, the known-size box; with `--model`, the model drawn over every reference. |
 | `trace` | `trace.py` | Every view's outline, and named design curves, in pixels and world metres (`traces.json`) for the build to stand on. |
+| `trace-adherence` | `trace_adherence.py` | Does the stamped geometry really follow the traces: outline distance per view (mean / p95 / max, px and m, stretches over tolerance) and named curves to the surface? |
 | `coverage-check` | `coverage_check.py` | Does every region of the reference silhouette belong to a part (unclaimed regions, overlaps)? |
 | `overlay-sheet` | `overlay_sheet.py` | The whole shape in every view on one sheet: both outlines, missing / extra regions, IoU. |
 | `measure-stations` | `measure_stations.py` | Station by station, is the model the reference's size and form? |
@@ -125,7 +126,7 @@ Helper modules (`scripts/blender/`, importable in a `run` script; every function
 | `procedural_game_ready` | `lod_chain` (the kit's), `normal_deviation`, `convex_hull_collider`, `box_collider` |
 | `style_palette` | `palette_image`, `palette_material`, `paint_faces`, `value_report`, `silhouette_pixel_height` |
 | `image_measure`, `ortho_views` | masks, regions, traced outlines, line and circle fits, `corner_radius`; registered orthographic views and cameras |
-| `reference_traces`, `evidence_sheet` | the `TraceSet` that `load_traces` returns and the trace-stamp check; labelled evidence sheets |
+| `reference_traces`, `trace_adherence`, `evidence_sheet` | the `TraceSet` that `load_traces` returns (it records the curves read), the stamp and its provenance check; the trace gate's geometry check (outlines and curves); labelled evidence sheets |
 
 ---
 
@@ -174,9 +175,28 @@ scale, trace the outlines and build the surfaces on the traced curves. Here that
    here (crop, `background_tolerance`), never later in the model.
 3. The build script reads `traces = kit.load_traces("refs/traces.json")`. Blockout sections, loft stations, cage
    design lines and tube paths come from `traces.curve(name)` and `traces.outline_boundary(view, axis, value,
-   side)`, never from hand-typed tables. Then `kit.stamp_traces(parts, "refs/traces.json")`.
-4. Put `"require_traces": "traces.json"` in the spec. From then on `world-gate` and `measure-stations` fail any
-   measured part that is not stamped with the current traces file, and re-tracing makes the old stamps stale.
+   side)`, never from hand-typed tables. The TraceSet records every curve and view the build reads, and the same
+   build script stamps what it built: `kit.stamp_traces(parts, "refs/traces.json",
+   curves_used=traces.accessed_curves)`. The stamp holds the file's SHA-256 and that provenance.
+4. Put `"require_traces": "traces.json"` in the spec, and `"trace_adherence": {"Shell": ["side_top",
+   "plan_edge"]}` for the curves each part must follow. From then on `world-gate` and `measure-stations` run the
+   **trace gate**, and it passes only when both halves pass:
+   - **stamps**: every measured part carries the current file's stamp (re-tracing makes old stamps stale). A
+     stamp with no recorded curves is reported as *attestation only*, and fails when the spec lists
+     `trace_adherence`; so does a stamp that does not record a curve the spec makes that part follow.
+   - **adherence**: the stamped geometry follows the traces. In every traced view the parts' silhouette, rendered
+     through that view's registration, is compared with the traced outline both ways; any stretch longer than
+     5 px farther than 3 px from it fails, reported as image column / row ranges and world ranges. Every curve
+     in `trace_adherence` is sampled and measured to the surface of the parts that list it (BVH): it fails when
+     fewer than 95 % of its points lie within 5 mm. List a curve under every part it runs over.
+   `trace-adherence --spec refs/spec.json --model asset.blend` runs the same gate on its own (it measures even
+   unstamped parts) and writes `adherence_<view>.png`: the traced outline coloured by distance (green within
+   tolerance, yellow at it, red at twice it) over the model boundary in blue.
+
+**A stamp is written only by the build code, from the traces it consumed.** A gate refusal is never answered by
+stamping (a separate stamping script, re-stamping every mesh, stamping parts typed from constants): fix the build
+so the refused parts come from the traced curves. A stamp without the geometry behind it fails adherence anyway,
+and a critic treats a stamp written outside the build as a gate FAIL.
 
 **Parts and coverage.** When the asset is built as parts (body, nose, flanks, pods), draw each part's region on
 the whole-asset references in `coverage.json` and pass `coverage-check --reference refs/left.png --reference
@@ -211,7 +231,7 @@ for y in station_positions:               # wherever the traced outlines change
     stations.append((y, kit.rounded_section(width, height, 0.08, 0.03, segments=6)))
 shell = kit.loft("Shell", stations)
 kit.shade_smooth(shell, design_line_edges=cap_rims)
-kit.stamp_traces([shell], "refs/traces.json")
+kit.stamp_traces([shell], "refs/traces.json", curves_used=traces.accessed_curves)
 ```
 
 | Form | Build it with |
@@ -252,8 +272,8 @@ Kit API (`scripts/blender/construction_kit.py`; lengths in metres, every functio
 | `section_points(objects, position, axis="Y")` / `section_extent(objects, position, axis="Y", measure_axis="X")` | the exact cross-section at a station |
 | `sdf_inflate(name, mask, pixels_per_metre, width, corner_radius, exponent=2.5, origin_pixel=None, voxel_size=None, rounding_mask=None, recess_depth=None, field_blur_pixels=0.0)` | right-view mask (image right +Y, up +Z) inflated along X into a closed, manifold solid |
 | `load_blueprint(path)` | append the `blueprint` tool's `_Blueprint` collection (image planes, view cameras, reference box) into the scene |
-| `load_traces(path)` | the `trace` tool's `traces.json` as a `TraceSet`: `.curve(name)` / `.curves` ((N, 3) world points), `.outline(view)` (plane coordinates), `.outline_points(view, depth)`, `.outline_boundary(view, axis, value, side="max")` (e.g. the side view's top line at a length station, or the top view's half-width), `.outline_extent(view, axis, value)`, `.extent(view)`, `.sha256` |
-| `stamp_traces(objects, path)` | write the traces file's SHA-256 to each part's `bt_traces` property; the trace gate checks it |
+| `load_traces(path)` | the `trace` tool's `traces.json` as a `TraceSet`: `.curve(name)` / `.curves` ((N, 3) world points), `.outline(view)` (plane coordinates), `.outline_points(view, depth)`, `.outline_boundary(view, axis, value, side="max")` (e.g. the side view's top line at a length station, or the top view's half-width), `.outline_extent(view, axis, value)`, `.extent(view)`, `.sha256`; `.accessed_curves` / `.accessed_views` list what the build read |
+| `stamp_traces(objects, path, curves_used=None, views_used=None)` | from the build script only: write the traces file's SHA-256 to each part's `bt_traces` property and the curves and views the build read (`traces.accessed_curves`; views default to those the curves were picked in) to `bt_traces_provenance`; unknown names raise. The trace gate checks the stamp, its provenance and the geometry |
 
 Modifier order for subdivision builds: Mirror, then booleans (one cutter object, overlapping on every axis,
 manifold, scale applied), then holding loops / bevel, then Subdivision, then Weighted Normal last if it is used
@@ -375,6 +395,7 @@ the decision in the brief.
 | A circle fit misreads a subdivided corner | **Confirmed**: 0.0449 for a 0.05 m corner (equal depth: 0.0499) | model corners are measured by equal depth |
 | A copied tiling UV0 folds inside a lightmap | **Confirmed**: 349-448 texels overlapped on box-mapped kit pieces | `add_lightmap_uv` re-projects when `self_overlap` > 0 |
 | The glTF importer adds a bone-shape object to a skinned file | **Confirmed**: a 2 m Icosphere made a 0.4 m rigged part re-import as 2.4 m | imports pass `disable_bone_shape=True` |
+| A trace stamp passes on geometry it never came from | **Confirmed**: a part typed 2 cm off over a quarter of its length, stamped by a separate step, passed the stamp-only gate; adherence fails it (17 mm, the stretch y -0.60 to -0.34 m reported) | the trace gate measures adherence too; a stamp is written only by the build from the traces it read, and a refusal is never answered by stamping |
 | Meshopt quantises positions | **Confirmed**: 2.2 mm on a 10 m piece (Draco 14 bit: under 1 mm) | the round trip allows for it |
 
 More 5.3.0 traps (decimate ratio, bump distance, KTX2 fallback, slotted actions, rigify, QuadriFlow, sculpt
@@ -393,6 +414,8 @@ and `overlay-sheet` share it.
   "objects": ["Shell"],
   "known_dimensions": {"x": 0.46, "y": 1.0, "z": 0.30},
   "require_traces": "traces.json",
+  "trace_adherence": {"Shell": ["side_top", "plan_edge"]},
+  "trace_tolerance_px": 3, "trace_curve_tolerance_m": 0.005,
   "views": [{
     "name": "front", "view": "front", "image": "front.png",
     "pixels_per_metre": 1000, "origin_pixel": [400, 450],
@@ -408,9 +431,16 @@ and `overlay-sheet` share it.
 - `stations.axis` is one of the view's two image axes; each station measures the silhouette across it.
 - `frame` (optional) replaces the model render with a capture from the game's own locked camera. Use it to judge
   the asset where it is actually seen.
-- `require_traces` (optional, set once the traces exist): `world-gate` and `measure-stations` fail, without
-  measuring, while any measured object lacks a `bt_traces` stamp matching that file's current SHA-256
-  (`kit.stamp_traces`). The message names the unstamped and stale parts.
+- `require_traces` (optional, set once the traces exist): `world-gate` and `measure-stations` run the trace gate
+  first and fail, without measuring, while any measured object lacks a `bt_traces` stamp matching that file's
+  current SHA-256 (`kit.stamp_traces`), or while the stamped geometry leaves the traced outlines (§3). The message
+  names the unstamped, stale and attestation-only parts and the off-trace regions; the gate's report is
+  `trace_gate` in the tool's JSON, with the adherence evidence images in the tool's evidence folder.
+- `trace_adherence` (optional): {part: [curve names]}, the design curves each part's surface must follow (a curve
+  is measured against every part that lists it). With it, attestation-only stamps fail. Parts not listed are
+  checked against the outlines only.
+- `trace_tolerance_px` / `trace_curve_tolerance_m` (optional): the gate's outline tolerance (default 3 px) and
+  curve-to-surface tolerance (default 0.005 m); `trace-adherence` options override them.
 - `world-gate` also runs on a single view without a spec:
   `--image --view --pixels-per-metre --origin-pixel [--crop]`.
 
@@ -421,6 +451,7 @@ and `overlay-sheet` share it.
 | `view-consistency` | `view_consistency.json` (spec folder or `--out`) |
 | `blueprint` | the blueprint `.blend`, `<out>.json` (registration per view); with `--model`, `blueprint_<view>.png` |
 | `trace` | `traces.json`, `trace_<view>.png` |
+| `trace-adherence` | `trace_adherence/trace_adherence.json`, `adherence_<view>.png` (also written by the trace gate into `world-gate` / `measure-stations` evidence folders) |
 | `coverage-check` | the picture (`--out`) and `<out>.json`: coverage, unclaimed regions, overlaps per reference |
 | `overlay-sheet` | the sheet (`--out`) and `<out>.json`: IoU, missing / extra percentages and regions per view |
 | `measure-stations` | `stations_evidence/stations.json`, `stations_<view>.png` |
@@ -438,6 +469,10 @@ Read the JSON; do not parse the log.
   `bt-unwrap --analyze`; `overlay-sheet --pair` compares any locked-camera capture with its reference, unregistered.
 - `trace` follows pixel edges, so a traced outline is as good as the reference image: anti-aliased edges, drop
   shadows and drawn lines move it by their width. Read the previews.
+- A trace stamp is an attestation; only the adherence half of the gate measures it. A stamp is written only by the
+  build code from the traces it consumed; a gate refusal is never answered by stamping: fix the build. Adherence
+  sees the outer outline in each straight view and the listed curves, so a wrong surface that no view's outline
+  and no listed curve crosses (a dent in the middle of a panel) still needs `measure-stations` and zebra checks.
 - Subject masks come from the background colour at the image border. Busy or gradient backgrounds need a `crop`,
   or a clean silhouette image.
 - `qa-check` samples UV overlap on a 128 x 128 raster, so overlaps below one texel can be missed.

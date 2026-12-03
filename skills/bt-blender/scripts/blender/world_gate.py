@@ -16,7 +16,8 @@ shape with measure_stations.
 
 A spec with "require_traces": "traces.json" first runs the trace gate: every gated object must carry the
 `bt_traces` stamp of that file's current contents (construction_kit.stamp_traces), or the gate fails
-without rendering.
+without rendering; stamped objects must then follow the traced outlines (and the curves the spec's
+"trace_adherence" lists), measured by trace_adherence, or the gate fails before the IoU is measured.
 
 Portions adapted from majidmanzarpour/blender-game-skills (mirrored as Godsified/blender-game-skills-for-claude,
 skills/blender-image-to-3d/scripts/world_gate.py) -- Copyright (c) 2026 Majid Manzarpour, MIT License:
@@ -57,8 +58,8 @@ import numpy as np  # noqa: E402
 
 import image_measure  # noqa: E402
 import ortho_views  # noqa: E402
-import reference_traces  # noqa: E402
 import tool_common  # noqa: E402
+import trace_adherence  # noqa: E402
 
 TOOL_NAME = "world-gate"
 
@@ -214,7 +215,7 @@ def run(options) -> dict:
     tool_common.load_model(options.model or spec_model)
     objects = tool_common.resolve_objects(options.objects or spec.get("objects"))
     out_directory = os.path.abspath(options.out or os.path.join(base_directory, "world_gate"))
-    trace_gate = reference_traces.required_traces_gate(spec, base_directory, objects)
+    trace_gate = trace_adherence.required_trace_gate(spec, base_directory, objects, out_directory, options.supersample)
     if trace_gate and not trace_gate["pass"]:
         report = {"pass": False, "message": trace_gate["message"], "trace_gate": trace_gate, "views": []}
         report["report_json"] = tool_common.write_json(os.path.join(out_directory, "world_gate.json"), report)

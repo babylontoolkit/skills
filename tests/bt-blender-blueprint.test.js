@@ -186,7 +186,7 @@ function near(actual, expected, tolerance, label) {
 
 test('launcher lists the blueprint tools and each prints its --help', NEEDS_BLENDER, () => {
   const names = launch(['--list']).result.tools.map((tool) => tool.name);
-  for (const name of ['blueprint', 'trace', 'overlay-sheet', 'coverage-check']) {
+  for (const name of ['blueprint', 'trace', 'trace-adherence', 'overlay-sheet', 'coverage-check']) {
     assert.ok(names.includes(name), `${name} is registered`);
     const help = launch([name, '--help']);
     assert.equal(help.code, 0, `${name} --help exits 0`);
@@ -374,4 +374,145 @@ test('coverage-check: full coverage passes; a part removed leaves an unclaimed r
   assert.equal(left.pass, true);
   assert.deepEqual(left.overlaps[0].parts, ['Body', 'Nose'], 'the widened body overlaps the nose');
   assert.ok(fs.existsSync(missing.result.picture));
+});
+
+// Trace adherence: a stamp is an attestation, so the gate also measures the stamped geometry against the traces.
+// Built from adherence_traces.json: the nose's front top edge read from the traced side top line, the curves the
+// build read stamped from the TraceSet. The same build claiming a crown line the model does not follow; an
+// attestation-only stamp (no curves recorded); and a hand-typed nose whose front top edge is 2 cm too high,
+// stamped as if it had been built on the curves.
+const ADHERENCE_CURVES = { curves: [
+  // The side view's top line on the centre plane: the nose's sloped top, then the body's flat top.
+  { name: 'side_top', view: 'left', points_px: [[700, 175], [500, 50], [100, 50]], depth: 0 },
+  // The nose's +X side in the top view, 0.1 m up.
+  { name: 'plan_edge', view: 'top', points_px: [[350, 700], [350, 500]], depth: 0.1 },
+  // A crown line 2 cm above the body's top: no surface follows it.
+  { name: 'crown', view: 'left', points_px: [[500, 40], [100, 40]], depth: 0 },
+] };
+
+const ADHERENCE_BUILDS = `
+import json, os, sys
+import bpy
+import construction_kit as kit, tool_common
+out = sys.argv[sys.argv.index("--") + 1]
+traces_path = os.path.join(out, "adherence_traces.json")
+def set_nose_front_top(height):
+    """Moves the nose's front top edge (y = -0.6) to a height."""
+    for vertex in bpy.data.objects["Nose"].data.vertices:
+        if abs(vertex.co.y + 0.6) < 1e-6 and vertex.co.z > 0.1:
+            vertex.co.z = height
+def save(name):
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, name))
+bpy.ops.wm.open_mainfile(filepath=os.path.join(out, "model.blend"))
+traces = kit.load_traces(traces_path)
+set_nose_front_top(float(traces.curve("side_top")[0][2]))
+nose_half_width = traces.outline_boundary("top", "y", -0.4, "max")
+plan_edge_x = float(traces.curves["plan_edge"][0][0])
+kit.stamp_traces(tool_common.resolve_objects(), traces_path, curves_used=traces.accessed_curves)
+save("built.blend")
+built_provenance = json.loads(bpy.data.objects["Nose"]["bt_traces_provenance"])
+kit.stamp_traces(tool_common.resolve_objects(), traces_path, curves_used=["side_top", "plan_edge", "crown"])
+save("built_crown.blend")
+kit.stamp_traces(tool_common.resolve_objects(), traces_path)
+save("attested.blend")
+try:
+    kit.stamp_traces(tool_common.resolve_objects(), traces_path, curves_used=["no_such_curve"])
+    unknown_curve_refused = False
+except KeyError:
+    unknown_curve_refused = True
+bpy.ops.wm.open_mainfile(filepath=os.path.join(out, "model.blend"))
+set_nose_front_top(0.17)
+kit.stamp_traces(tool_common.resolve_objects(), traces_path, curves_used=["side_top", "plan_edge"])
+save("hand_typed.blend")
+print("FIXTURE " + json.dumps({"accessed_curves": traces.accessed_curves, "accessed_views": traces.accessed_views,
+                               "built_provenance": built_provenance, "unknown_curve_refused": unknown_curve_refused,
+                               "nose_half_width": nose_half_width, "plan_edge_x": plan_edge_x}))
+`;
+
+test('trace adherence: the gate measures stamped geometry against the traced outlines and the listed curves', NEEDS_BLENDER, () => {
+  fs.writeFileSync(fixture('adherence_curves.json'), JSON.stringify(ADHERENCE_CURVES));
+  const traced = launch(['trace', '--spec', fixture('spec.json'), '--out', fixture('adherence_traces.json'),
+    '--curves', fixture('adherence_curves.json'), '--preview-dir', fixture('adherence_previews')]);
+  assert.equal(traced.code, 0, traced.stdout + traced.stderr);
+  const spec = JSON.parse(fs.readFileSync(fixture('spec.json'), 'utf8'));
+  const writeSpec = (name, extra) => fs.writeFileSync(fixture(name), JSON.stringify({ ...spec, require_traces: 'adherence_traces.json', ...extra }));
+  writeSpec('spec_adherence.json', { trace_adherence: { Nose: ['side_top', 'plan_edge'], Body: ['side_top'] } });
+  writeSpec('spec_crown.json', { trace_adherence: { Nose: ['side_top', 'plan_edge'], Body: ['side_top', 'crown'] } });
+  writeSpec('spec_attested.json', {});
+  const builds = buildFixture(folder, 'adherence_builds', ADHERENCE_BUILDS);
+  assert.deepEqual(builds.accessed_curves, ['side_top', 'plan_edge'], 'the TraceSet records the curves the build read');
+  assert.ok(builds.accessed_views.includes('top'), 'and the outlines it read');
+  assert.deepEqual(builds.built_provenance, { curves: ['side_top', 'plan_edge'], views: ['left', 'top'] });
+  assert.equal(builds.unknown_curve_refused, true, 'stamping a curve the traces file lacks is refused');
+  near(builds.nose_half_width, 0.2, PIXEL_METRES, 'outline lookup while recording');
+  near(builds.plan_edge_x, 0.2, PIXEL_METRES, 'curve read through .curves');
+
+  // Built on the traces: every view and every listed curve within tolerance; world-gate passes with the gate.
+  const built = launch(['trace-adherence', '--spec', fixture('spec_adherence.json'), '--model', fixture('built.blend'),
+    '--out', fixture('adherence', 'built')]);
+  assert.equal(built.code, 0, built.stdout + built.stderr);
+  assert.equal(built.result.stamps_pass, true);
+  for (const [name, view] of Object.entries(built.result.adherence.views)) {
+    assert.equal(view.pass, true, `${name}: ${JSON.stringify(view.stretches)}`);
+    assert.ok(view.trace_to_model.p95_px <= 1.5, `${name} p95 ${view.trace_to_model.p95_px} px`);
+    assert.ok(fs.existsSync(view.evidence), `${name} evidence written`);
+  }
+  for (const name of ['side_top', 'plan_edge']) {
+    const curve = built.result.adherence.curves[name];
+    assert.equal(curve.pass, true, curve.message);
+    assert.ok(curve.max_m <= 0.001, `${name} max ${curve.max_m} m`);
+  }
+  assert.deepEqual(built.result.adherence.curves.side_top.objects.sort(), ['Body', 'Nose'], 'a shared curve is measured on every part listing it');
+  const builtGate = launch(['world-gate', '--spec', fixture('spec_adherence.json'), '--model', fixture('built.blend'),
+    '--out', fixture('adherence', 'built_gate')]);
+  assert.equal(builtGate.code, 0, builtGate.stdout);
+  assert.equal(builtGate.result.trace_gate.adherence.pass, true);
+
+  // Hand-typed and stamped: the stamp is current, but the nose's top leaves the side outline over its front.
+  const handTyped = launch(['trace-adherence', '--spec', fixture('spec_adherence.json'), '--model', fixture('hand_typed.blend'),
+    '--out', fixture('adherence', 'hand_typed')]);
+  assert.equal(handTyped.code, 1, handTyped.stdout);
+  assert.equal(handTyped.result.stamps_pass, true, 'the stamp alone would have passed');
+  const { left, front, top } = handTyped.result.adherence.views;
+  assert.equal(front.pass, true, 'the front view cannot see the nose top');
+  assert.equal(top.pass, true, 'the top view cannot see the nose top');
+  assert.equal(left.pass, false);
+  const region = left.stretches.find((stretch) => stretch.fails);
+  assert.ok(region.max_distance_m > 0.012 && region.max_distance_m < 0.021, `the error is the 2 cm raise: ${region.max_distance_m} m`);
+  assert.ok(region.range_m.y[0] >= -0.61 && region.range_m.y[1] <= -0.28 && region.range_m.y[1] - region.range_m.y[0] >= 0.15,
+    `the region is the nose's front: y ${region.range_m.y}`);
+  assert.ok(region.columns_px[0] >= 540 && region.columns_px[1] <= 702, `image columns ${region.columns_px}`);
+  assert.ok(left.trace_to_model.max_px > 5, 'max distance reported in pixels');
+  assert.equal(handTyped.result.adherence.curves.side_top.pass, false, 'the side top line misses the raised nose');
+  assert.match(handTyped.result.message, /view 'left'/);
+  const handTypedGate = launch(['world-gate', '--spec', fixture('spec_adherence.json'), '--model', fixture('hand_typed.blend'),
+    '--out', fixture('adherence', 'hand_typed_gate')]);
+  assert.equal(handTypedGate.code, 1, 'world-gate refuses the hand-typed part although it is stamped');
+  assert.equal(handTypedGate.result.trace_gate.adherence.views.left.pass, false);
+  assert.deepEqual(handTypedGate.result.views, [], 'no IoU is measured past a failed trace gate');
+
+  // A listed curve the model does not follow fails its curve check, though every outline matches.
+  const crown = launch(['measure-stations', '--spec', fixture('spec_crown.json'), '--model', fixture('built_crown.blend'),
+    '--out', fixture('adherence', 'crown')]);
+  assert.equal(crown.code, 1, crown.stdout);
+  const crownCurves = crown.result.trace_gate.adherence.curves;
+  assert.equal(crownCurves.crown.pass, false);
+  assert.equal(crownCurves.crown.share_within, 0);
+  near(crownCurves.crown.max_m, 0.02, 0.002, 'crown line distance');
+  assert.equal(crownCurves.side_top.pass, true);
+  assert.ok(Object.values(crown.result.trace_gate.adherence.views).every((view) => view.pass));
+  assert.equal(crown.result.trace_gate.adherence.objects.Body.pass, false);
+  assert.equal(crown.result.trace_gate.adherence.objects.Nose.pass, true);
+
+  // Attestation only: a stamp without recorded curves fails when the spec lists trace_adherence, and is reported otherwise.
+  const attested = launch(['world-gate', '--spec', fixture('spec_adherence.json'), '--model', fixture('attested.blend'),
+    '--out', fixture('adherence', 'attested')]);
+  assert.equal(attested.code, 1);
+  assert.deepEqual(attested.result.trace_gate.attestation_only.sort(), ['Body', 'Nose', 'PodLeft', 'PodRight']);
+  assert.match(attested.result.message, /attestation only/);
+  const attestedLoose = launch(['world-gate', '--spec', fixture('spec_attested.json'), '--model', fixture('attested.blend'),
+    '--out', fixture('adherence', 'attested_loose')]);
+  assert.equal(attestedLoose.code, 0, attestedLoose.stdout);
+  assert.equal(attestedLoose.result.trace_gate.attestation_only.length, 4, 'reported even when not required');
+  assert.equal(attestedLoose.result.trace_gate.adherence.pass, true, 'outlines are still measured');
 });

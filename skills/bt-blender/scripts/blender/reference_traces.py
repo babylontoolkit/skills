@@ -80,6 +80,10 @@ class AccessRecordingCurves(Mapping):
             self._accessed.append(name)
         return self._curves[name].copy()
 
+    def __contains__(self, name) -> bool:
+        """Whether the traces file has the curve; asking reads no curve."""
+        return name in self._curves
+
     def __iter__(self):
         """Curve names, in file order; iterating alone reads no curve."""
         return iter(self._curves)

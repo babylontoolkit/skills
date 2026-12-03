@@ -574,6 +574,19 @@ def draw_circle(image: np.ndarray, center, radius: float, color, thickness: int 
     _stamp(image, center[0] + radius * np.cos(angles), center[1] + radius * np.sin(angles), color, thickness)
 
 
+def draw_points(image: np.ndarray, points: np.ndarray, color, thickness: int = 1) -> None:
+    """
+    Paints square dots at continuous pixel positions in place (closely spaced points draw a line).
+
+    :param image: (height, width, 3 or 4) float array.
+    :param points: (N, 2) (column, row) points.
+    :param color: RGB tuple 0..1.
+    :param thickness: Dot size in pixels.
+    """
+    if len(points):
+        _stamp(image, points[:, 0], points[:, 1], color, thickness)
+
+
 def _stamp(image: np.ndarray, columns: np.ndarray, rows: np.ndarray, color, thickness: int) -> None:
     """Paints square dots of the given thickness at continuous pixel positions, clipped to the image."""
     height, width = image.shape[:2]

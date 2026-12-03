@@ -22,8 +22,8 @@ the pair curve (interpolated along the shared axis) or from the pair view's outl
 coordinate. Example: a side-view top line (y, z) paired with the top view's outline max side gets x = the
 plan half-width at each y. Points beyond the pair source's range are clamped to its ends and counted.
 
-Writes traces.json (read in a build script with construction_kit.load_traces; stamp the parts built on it
-with construction_kit.stamp_traces) and trace_<view>.png previews: outline (green), holes (orange), design
+Writes traces.json (read in a build script with construction_kit.load_traces; that build stamps the parts it
+built on it with construction_kit.stamp_traces(parts, path, curves_used=traces.accessed_curves)) and trace_<view>.png previews: outline (green), holes (orange), design
 curves (magenta) and the crop box (blue) on the dimmed reference.
 
     node bt-blender.mjs trace --spec refs/spec.json --out refs/traces.json [--curves refs/curves.json]
