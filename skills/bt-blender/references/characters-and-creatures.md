@@ -31,8 +31,9 @@ Every recipe below is a complete script. Run it with
    will use (section 2), one ground line, the height written on the sheet. Register them as in guide §8.4b.
 2. **Proportions as numbers.** Pick the head count and the landmarks (section 2) and write them into the chart.
    Proportion errors cost the most to fix later, and every later stage inherits them.
-3. **Blockout from the joint chart** (Skin modifier, metaballs or `sdf_inflate`), gated with `world-gate` and
-   `measure-stations` against the sheet before any detail. Judge the silhouette, not the surface.
+3. **Blockout from the joint chart** (Skin modifier, metaballs or `sdf_inflate`), checked against the sheet with
+   `overlay-sheet` before any detail (a parity build gates it with `world-gate` and `measure-stations`). Judge
+   the silhouette, not the surface.
 4. **Voxel remesh** the blockout into one closed shell. It fuses overlapping parts and evens the density.
 5. **Detail** (headless: multires plus displacement, `sculpting-and-retopology.md`). Big forms first; pores and
    cloth folds belong in the normal map, not the mesh.

@@ -26,16 +26,17 @@ Every recipe below is a complete script. Run it with
 
 1. **Collect real dimensions first.** Get the wheelbase, track, length, height and tyre size of the real or
    designed vehicle. Real dimensions beat any blueprint.
-2. **Set up the references and the scale** (section 2). The wheelbase sets every view's scale, so check the
-   views agree (`view-consistency`) and settle the disagreements once.
-3. **Blueprint and trace before any geometry** (SKILL.md step 3). `blueprint` puts the views at world scale,
-   `trace` turns their outlines and the picked design lines (roof line, belt line, plan edge, flank crease) into
-   world curves, and every part is built on them and stamped (`require_traces`). If the body is split into
-   parts, `coverage-check` proves every region of the side, top and front views belongs to one.
+2. **Set up the references and the scale** (section 2). The wheelbase sets every view's scale. A parity build
+   also checks the views agree (`view-consistency`) and settles the disagreements once.
+3. **Trace before any geometry.** `trace` turns the views' outlines into world curves and the build reads its
+   sizes from them (SKILL.md step 2). A parity build (`parity.md` step 3) adds the `blueprint` at world scale,
+   the picked design lines (roof line, belt line, plan edge, flank crease) as world curves and a stamp on every
+   part built on them (`require_traces`). If the body is split into parts, its `coverage-check` proves every
+   region of the side, top and front views belongs to one.
 4. **Block out the WHOLE silhouette first**: proxy masses on the traced curves plus four wheel cylinders at the
    real dimensions. A vehicle's nose is the whole wedge, its side flanks included, blocked against the side, top
-   and front traces before any surfacing. Gate the blockout with `overlay-sheet` (no large red or blue region in
-   any view), `world-gate` and `stance_report` before any detail (section 3).
+   and front traces before any surfacing. Check the blockout with `overlay-sheet` (no large red or blue region in
+   any view) and `stance_report` before any detail (section 3); a parity build gates it with `world-gate` too.
 5. **Wheel arches and wheels first.** Arches and wheels are what the eye locks onto. Experienced vehicle artists
    start the body at the wheel wells and work outwards.
 6. **Build the body shell** on the traced curves (section 4). Cut panel lines last.

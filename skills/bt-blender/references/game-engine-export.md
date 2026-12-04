@@ -19,7 +19,7 @@ baseline, and this file goes deeper without repeating it:
 - §8.5: components come only from Unity.
 
 Sibling references:
-- the skill's `SKILL.md` §7: the `export` tool;
+- the skill's `SKILL.md` step 6: the `export` tool;
 - `environments.md` §7 (collision in a Unity level) and §9 (draw calls and instancing);
 - `uv-and-pbr-materials.md` (UV2, texture sets);
 - `geometry-nodes.md` §6 (instances).

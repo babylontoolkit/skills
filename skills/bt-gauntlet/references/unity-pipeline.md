@@ -387,7 +387,9 @@ beside the PNG. Mark views whose solved camera fails the camera-accuracy gate EV
 (`target-images.md` § 5). Then open the sheet, every view, and write the orchestrator's whole-shape paragraph in the
 round journal before the critic is spawned (`SKILL.md`, round step 4).
 
-For modelled assets the builder's toolbox is the **`bt-blender`** skill: its construction kit (lofted rounded
+For modelled assets the builder's toolbox is the **`bt-blender`** skill, always at its **parity tier** (`build
+--parity`, the skill's `references/parity.md`): a gauntlet scores against locked targets, so the lighter checks
+of a standard build never apply here. Its construction kit (lofted rounded
 sections, subdivision cages, bevels) builds the part, `blueprint` and `trace` set up the registered references and
 their traced outlines, and its `overlay-sheet` (whole silhouette, every view), `coverage-check` (every reference
 region owned by a part — run at decomposition), `measure_stations` (size and form), `world_gate`

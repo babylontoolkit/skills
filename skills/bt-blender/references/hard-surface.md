@@ -32,10 +32,10 @@ complete script: save it and run `node <skill>/scripts/bt-blender.mjs run recipe
    line.
    In one production vehicle build, a shoulder the reference rolled over about 40 mm was modelled with a
    chine of radius about 0. Five rounds of width fixes followed before anyone measured the radius.
-2. **Blueprint and trace, then the whole silhouette.** Set the views up with `blueprint`, `trace` their outlines
-   and design lines, and lay the blockout on the traced curves (stamped, SKILL.md step 3). Check the whole
-   silhouette in every view with `overlay-sheet` before any cut or bevel: a region of a view no part covers is
-   a blockout error, not a detail to add later.
+2. **Trace, then the whole silhouette.** `trace` the views' outlines and lay the blockout on them (SKILL.md
+   step 2). A parity build also sets the views up with `blueprint`, picks the design lines and stamps the parts
+   built on them (`parity.md` step 3). Check the whole silhouette in every view with `overlay-sheet` before any
+   cut or bevel: a region of a view no part covers is a blockout error, not a detail to add later.
 3. **Primary, secondary, tertiary.** Block the big masses, then the medium forms (panels, steps, housings), then
    the small details (bolts, vents, labels). Every edge and vertex should have a job. Small details go into
    textures, trims or decals unless they change the silhouette at play size (section 8).
